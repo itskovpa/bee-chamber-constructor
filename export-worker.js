@@ -69,6 +69,7 @@ function solid(item){
   let shape=prism(outer,curves[0],start,length);
   holes.forEach((hole,i)=>{shape=shape.cut(prism(hole,curves[i+1],start-1,length+2))});
   if(grip)shape=shape.cut(gripTool(grip,start));
+  if(item.crossY!=null)shape=shape.rotate(-90,[0,0,0],[1,0,0]).translate([0,-item.crossY,0]);
   return shape;
 }
 

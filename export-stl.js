@@ -34,20 +34,26 @@ function contour(points){
   },0);
   return new CrossSection([area<0?[...points].reverse():points]);
 }
-function extrude({outer,holes,length,start,grip}){
+function extrude({outer,holes,length,start,grip,crossY}){
   let section=contour(outer);
   for(const hole of holes)section=section.subtract(contour(hole));
   const body=section.extrude(length).translate([0,0,start]);
+  if(crossY!=null)return body.rotate([90,0,0]).translate([0,crossY,0]);
   return grip?body.subtract(gripTool(grip)):body;
 }
-function orient(body,inverted=false,engraving){
+function orient(body,inverted=false,engraving,hooks=[]){
   let shape=body.mirror([0,1,0]);
   if(inverted)shape=shape.rotate([180,0,0]);
   if(shape.status()!=='NoError'||shape.volume()<=0||shape.decompose().length!==1)
     throw Error('A part is disconnected. Check the dimensions and wall thickness.');
   const {min,max}=shape.boundingBox();
   const pockets=engraving?.pockets.map(path=>path.map(([x,y])=>[x-min[0],y-min[1]]));
-  return {pockets,depth:engraving?.length,shape:shape.translate(min.map(v=>-v)),size:max.map((v,i)=>v-min[i])};
+  const shoulders=hooks.map(({outer,crossY,length})=>{
+    const lip=outer.slice(3,5);
+    return {z:-lip[0][1]-min[2],x0:Math.min(...lip.map(p=>p[0]))-min[0],
+      x1:Math.max(...lip.map(p=>p[0]))-min[0],y:crossY-min[1],half:length/2};
+  });
+  return {shoulders,pockets,depth:engraving?.length,shape:shape.translate(min.map(v=>-v)),size:max.map((v,i)=>v-min[i])};
 }
 
 // Only the horizontal floors inside engraved strokes may bridge above the bed.
@@ -62,6 +68,13 @@ function inPocket({pockets,depth,shift=[0,0,0]},a,b,c){
     }
     return inside;
   });
+}
+
+// The flat, 1 mm ledge under each clip is deliberately printable with support.
+function atShoulder({shoulders,shift=[0,0,0]},a,b,c){
+  return shoulders.some(p=>[a,b,c].every(([x,y,z])=>
+    Math.abs(z-p.z)<1e-5&&x-shift[0]>=p.x0-.00003&&x-shift[0]<=p.x1+.00003&&
+    Math.abs(y-shift[1]-p.y)<=p.half+.00003));
 }
 
 // Write the final float32 coordinates, checking normals after rounding.
@@ -81,7 +94,7 @@ function binary(parts,plateSize){
       const u=b[0]-a[0],v=b[1]-a[1],w=b[2]-a[2],p=c[0]-a[0],q=c[1]-a[1],r=c[2]-a[2];
       const x=v*r-w*q,y=w*p-u*r,z=u*q-v*p,len=Math.hypot(x,y,z);
       if(!(len>2e-9))throw Error('Degenerate STL triangle. Adjust dimensions and retry.');
-      if(z/len < -1e-5 && Math.max(a[2],b[2],c[2])>1e-5 && !inPocket(parts[part],a,b,c))
+      if(z/len < -1e-5 && Math.max(a[2],b[2],c[2])>1e-5 && !inPocket(parts[part],a,b,c)&&!atShoulder(parts[part],a,b,c))
         throw Error('A surface needs support. Check the rail and grip dimensions.');
       for(const value of [x/len,y/len,z/len,...a,...b,...c]){
         data.setFloat32(pos,value,true);pos+=4;
@@ -120,11 +133,20 @@ export async function makeSTLs(job,add,progress){
       if(!individual&&!plate)continue;
       progress('Preparing STL · '+id.replace('-',' '));
       const engraving=solids.find(i=>i.part===kind&&i.side===side&&i.pockets);
-      const part=orient(body(kind,side),kind==='top',engraving);
+      const hooks=solids.filter(i=>i.part===kind&&i.side===side&&i.crossY!=null);
+      const part=orient(body(kind,side),kind==='top',engraving,hooks);
       if(individual)add(id+'.stl',binary([part],plateSize));
       prints.push(part);
     }
     if(plate)pair(kind+'-plate',...prints);
+  }
+  if(job.sample){
+    const sample=job.sample,top=sample.filter(i=>i.part==='top');
+    const clip=orient(Manifold.union(top.map(extrude)).simplify(1e-5),true,null,top.filter(i=>i.crossY!=null));
+    const bases=sample.filter(i=>i.part==='base').map((item,i)=>({
+      ...orient(extrude(item)),shift:[18*(i+1),0,0]
+    }));
+    add('clip-test.stl',binary([clip,...bases],plateSize));
   }
   if(job.mounts&&['kit','fastener-test','fasteners'].includes(pick)){
     progress('Laying out PETG fasteners');
@@ -148,7 +170,7 @@ export async function makeSTLs(job,add,progress){
     const strip=Manifold.cube([18,s.back+s.front,4]).translate([-9,-s.back,0]);
     pair('joint-test',...[-1,1].map(side=>orient(body('base',side).intersect(strip))),0);
   }
-  if(pick==='latch-test'||(pick==='kit'&&job.both)){
+  if(!job.integrated&&(pick==='latch-test'||(pick==='kit'&&job.both))){
     const edge=2*s.pitch+s.end,trial=s.h/2+2;
     const crop=(z,h)=>Manifold.cube([edge-s.pitch+4,s.front+s.pull+s.back,h]).translate([-edge,-s.back,z]);
     pair('latch-test',orient(body('base',-1).intersect(crop(s.h-trial,trial))),

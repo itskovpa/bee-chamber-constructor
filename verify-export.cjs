@@ -5,8 +5,8 @@ const {pathToFileURL}=require('node:url');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-function bounds(bytes,engraved=0){
- let bridges=0;
+function bounds(bytes,engraved=0,shoulder=0){
+ let bridges=0,hooks=0;
  const data=Buffer.from(bytes);
  assert.equal(84+50*data.readUInt32LE(80),data.length);
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
@@ -19,12 +19,16 @@ function bounds(bytes,engraved=0){
   if(data.readFloatLE(off+8)<-1e-5){
    const z=[20,32,44].map(i=>data.readFloatLE(off+i));
    if(z.some(h=>h>1e-5)){
-    assert.ok(engraved>0&&z.every(h=>Math.abs(h-engraved)<1e-5));
-    bridges++;
+    if(shoulder&&z.every(h=>Math.abs(h-shoulder)<1e-5))hooks++;
+    else{
+     assert.ok(engraved>0&&z.every(h=>Math.abs(h-engraved)<1e-5));
+     bridges++;
+    }
    }
   }
  }
  assert.equal(bridges>0,engraved>0);
+ assert.equal(hooks>0,shoulder>0);
  assert.ok(Math.abs(lo[2])<1e-5);
  return hi.map((x,i)=>+(x-lo[i]).toFixed(3));
 }
@@ -48,7 +52,7 @@ function checkStep(data,count=1){
   const open=()=>page.click('#export');
   const select=pick=>page.selectOption('#exportSelection',pick);
   const format=f=>page.click('[data-format='+f+']');
-  async function download(expected){
+  async function download(expected,saveAs=expected){
    const result=Promise.race([
     page.waitForEvent('download',{timeout:60000}),
     page.waitForSelector('#exportStatus.error',{timeout:60000}).then(el=>el.innerText())
@@ -57,7 +61,7 @@ function checkStep(data,count=1){
    const file=await result;
    if(typeof file==='string')throw Error(file);
    assert.equal(file.suggestedFilename(),expected);
-   const name=path.join(out,expected);
+   const name=path.join(out,saveAs);
    await file.saveAs(name);
    return readFile(name);
   }
@@ -167,6 +171,28 @@ function checkStep(data,count=1){
   await page.fill('#n_pinPlay','0.25');
   await open();await format('stl');await select('fastener-test');
   assert.deepEqual(bounds(await download('bee-fastener-test.stl')),[7,72.35,2]);
+  await page.goto(pathToFileURL(path.resolve('print/Bee-integrated.html')).href);
+  assert.deepEqual(await page.evaluate('inspect().warnings'),[]);
+  await page.click('[data-view=Clip]');
+  await page.locator('canvas').press('q');
+  assert.match(await page.innerText('#size'),/0.2 mm/);
+  await page.setViewportSize({width:320,height:820});
+  assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'));
+  await page.setViewportSize({width:1280,height:840});
+  await open();await select('kit');
+  const clips=unzipSync(await download('bee-kit-both.zip','bee-integrated-kit.zip'));
+  assert.equal(Object.keys(clips).length,14);
+  checkStep(clips['bee-assembly.stp'],4);
+  for(const side of ['left','right']){
+    checkStep(clips['bee-top-'+side+'.stp']);
+    assert.deepEqual(bounds(clips['bee-top-'+side+'.stl'],.2,29.6),[191.8,112.317,34]);
+  }
+  assert.deepEqual(bounds(clips['bee-clip-test.stl'],0,29.6),[46,12,32.25]);
+  await page.keyboard.press('Escape');
+  await page.locator('summary').filter({hasText:'Integral clips'}).click();
+  await page.fill('#n_clipPlay','0.35');
+  await open();await format('stl');await select('clip-test');
+  assert.deepEqual(bounds(await download('bee-clip-test.stl'),0,29.75),[46,12,32.4]);
   assert.deepEqual(errors,[]);
   console.log('Passed: offline export, separate parts, assembly, plates, test print, overrides, validation and cancellation.');
  }finally{await browser.close()}

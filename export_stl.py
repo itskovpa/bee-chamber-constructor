@@ -26,6 +26,8 @@ def profiles(settings):
       ...footprint(design.shared),spacing,plateSize,hood:canopy(design.shared),
       rear:[-1,1].map(side=>rearMounts(design.shared,side))}));
     """
+    if settings and 'clipPlay' in json.loads(settings.read_text(encoding='utf-8')).get('shared', {}):
+        raise ValueError('Use Bee-integrated.html to export integral clips. This CLI builds the screw-bore frame.')
     result = subprocess.run(['node', '-e', script], check=True, capture_output=True,
                             input=settings.read_text(encoding='utf-8') if settings else '',
                             encoding='utf-8')

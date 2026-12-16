@@ -2,7 +2,11 @@
 
 Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge browser. It contains the CAD engine and works offline. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. The animation exaggerates vertical dimensions for clarity.
 
-## Screw-free edition
+## Four-piece integral clip edition
+
+Open `print/Bee-integrated.html` for the version with 14 integral hooks and four feet on the rail tops. This version uses its own matching bases. Read the [assembly and print guide](INTEGRAL.md) and try the **Clip fit test** in PETG first. This prototype allows supports at the hook shoulders. The **Clip** view shows a section. **Flip** reveals the installed hooks below the PCB.
+
+## Screw-free edition with replaceable pins
 
 Open `print/Bee-screw-free.html` for the separate prototype. The four chamber parts stay identical. Instead of screws, each of the 14 mounting holes takes a printed T-pin, an insulating washer below the board and a snap fork above the top. That adds **42 small PETG pieces** on a third plate. Pin length follows the current roof elevation and PCB thickness.
 

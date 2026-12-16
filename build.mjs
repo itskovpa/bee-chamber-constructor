@@ -32,4 +32,7 @@ const profiles=await readFile('screw-free/profiles.json','utf8');
 const mounts=await readFile('mount-kit.js','utf8');
 const variant=html.replace('<script>',()=>'<script>const fastenerProfiles='+profiles+';\n'+mounts+'</script>\n<script>');
 await writeFile('print/Bee-screw-free.html',variant.replace('</body>',()=>footer));
+const integral=await readFile('integral.js','utf8');
+const clipEdition=html.replace('<script>',()=>'<script>'+integral+'</script>\n<script>');
+await writeFile('print/Bee-integrated.html',clipEdition.replace('</body>',()=>footer));
 console.log('Offline constructor built. Compressed engine size '+(packed.length/1048576).toFixed(1)+' MiB.');
