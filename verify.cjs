@@ -62,12 +62,19 @@ const path=require('node:path');
   // Four full-height corner bevels per opening. The joint and latch stay square.
   await value(`(()=>{
    const solids=[];geometry(solids);
-   const bases=solids.filter(f=>f.part==='base'&&f.holes.some(h=>h.length===8));
-   if(bases.length!==4)throw Error('missing chamber bevels');
-   for(const base of bases){
-    if(base.outer.filter(([,y])=>y===40.5).length!==4)throw Error('front edge interrupted');
+   const fillets=solids.filter(f=>f.hull);
+   if(fillets.length!==24||fillets.some(f=>f.hull.some(p=>![11,13.5].includes(p[2]))))
+    throw Error('missing lower grip bevels');
+   const bases=solids.filter(f=>f.part==='base'&&f.holes?.some(h=>h.length===8));
+   if(bases.length!==8)throw Error('missing chamber layers');
+   for(const [j,base] of bases.entries()){
+    const upper=j%2,x=(Math.floor(j/2)-1.5)*90;
+    if(base.outer.filter(([,y])=>y===40.5).length!==(upper?4:2))throw Error('front edge interrupted');
+    const grip=base.outer.filter(([u])=>Math.abs(u-x)<20).map(([u,v])=>[u-x,v]);
+    const expected=[[14.5,40.5],[12,38],[12,35],[9.5,32.5],[-9.5,32.5],[-12,35],[-12,38],[-14.5,40.5]];
+    if(JSON.stringify(grip)!==JSON.stringify(upper?expected:[]))throw Error('incorrect grip profile');
     const path=base.holes.find(h=>h.length===8);
-    if(base.start!==0||base.length!==22)throw Error('incorrect bevel height');
+    if(base.start!==11*upper||base.length!==11)throw Error('incorrect grip height');
     let area=0;
     for(let i=0;i<8;i++){
      const [x,y]=path[i],[u,v]=path[(i+1)%8];
@@ -76,9 +83,28 @@ const path=require('node:path');
     }
     if(Math.abs(area/2-(71.7*61.7-32))>1e-6)throw Error('incorrect area');
    }
+   for(const side of [-1,1]){
+    for(const [y,inside,kinds] of [[40.5,37.5,['base','base','top','top']],[-66.317,-63.317,['base','top','numbers']]]){
+     const hit=(f,x,v)=>f.outer?.some(([a,b])=>a===side*x&&Math.abs(v-b)<1e-6);
+     const run=solids.filter(f=>hit(f,182,y)&&hit(f,185,inside));
+     if(run.map(f=>f.part).join()!==kinds.join())throw Error('misaligned outer bevels');
+    }
+   }
+   const previous=fresh();previous.version=6;
+   delete previous.shared.gripBevel;delete previous.shared.corner;
+   if(validate(previous).shared.corner!==3||validate(previous).shared.gripBevel!==2.5)throw Error('grip defaults');
    const old=fresh();old.version=4;delete old.shared.bevel;
    if(validate(old).shared.bevel!==0)throw Error('old geometry changed');
   })()`);
+  await scope(3);await change('h',26);await change('gripBevel',0);
+  assert.match(await page.innerText('#derived'),/Grip height 13 mm/);
+  assert.deepEqual(await value('ids.map(i=>fingerRecess(0,config(i)).length)'),[8,8,8,4]);
+  await change('gripBevel',5);
+  assert.match(await page.innerText('#issues'),/Chamber 1.*grip bevel/);
+  await page.click('#reset');
+  await value('design.shared.corner=6;update()');
+  assert.match(await page.innerText('#issues'),/outer bevel/);
+  await page.click('#reset');
   await scope(1);await change('bevel',0);await scope(-1);await change('bevel',5);
   assert.deepEqual(await value('ids.map(i=>chamberOpening(0,config(i)).length)'),[8,4,8,8]);
   await change('bevel',20);await change('d',40);

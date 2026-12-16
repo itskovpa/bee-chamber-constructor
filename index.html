@@ -123,7 +123,8 @@ const groups=[
  ['Chamber',[
   ['w','Inside width',71.7,20,115,.1],['d','Inside depth',61.7,15,115,.1],
   ['h','Clear height',22,4,90,.1],['bevel','Inner bevel',4,0,20,.1],
-  ['grip','Grip width',24,0,45,.5],['cut','Grip depth',8,0,20,.1]]],
+  ['grip','Grip width',24,0,45,.5],['cut','Grip depth',8,0,20,.1],
+  ['gripBevel','Grip bevel',2.5,0,8,.1]]],
  ['Acrylic lid',[
   ['lw','Width',75,20,125,.1],['ld','Depth',70,20,135,.1],['lt','Thickness',3,.5,10,.1]]],
  ['Rails & latch',[
@@ -138,6 +139,7 @@ const groups=[
   ['air','Clearance',2,.2,6,.1],['skin','Roof thickness',2,1,5,.1],
   ['rib','Rib width',2,1.2,3,.1],['skirt','Rear wall',2,1.6,4,.1]]],
  ['Frame halves',[
+  ['corner','Outer bevel',3,0,6,.1],
   ['end','End margin',5,0,25,.1],['back','Rear wall reach',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
   ['bore','Screw bore Ø',3.4,1,8,.1],['seam','Joint gap',.3,.15,.6,.05],['pull','Pull projection',5.5,4,10,.5]]],
  ['Number strips',[
@@ -151,7 +153,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:6,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:7,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let released=false,platePart='base';
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
@@ -164,7 +166,7 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(![1,2,3,4,5,6].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2,3,4,5,6,7].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
  if(obj.version<5)result.shared.bevel=0;
  for(const [i,source] of [obj.shared,...obj.overrides].entries()){
@@ -172,6 +174,7 @@ function validate(obj){
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(obj.version<7&&['gripBevel','corner'].includes(k))continue;
    if(obj.version<6&&['strip','digit','relief'].includes(k))continue;
    if(obj.version<5&&k==='bevel')continue;
    if(obj.version<3&&k==='seam')continue;
@@ -239,6 +242,10 @@ function inspect(){
  if(hood.edge<s.bw/2)warnings.push('The cover is narrower than the PCB.');
  if(rearMounts(s,1).some(([x,y])=>x<hood.pad+3.3||x>hood.edge-3.3||y>-s.back-3.3))
   warnings.push('Rear mounts need more room on the end pads.');
+ const seat=Math.SQRT2*(s.bore/2+1.6);
+ if(s.corner && (s.end+s.front-s.rows/2-s.corner<seat||
+    rearMounts(s,1).some(([x,y])=>hood.edge-x+y+hood.extent+s.skirt-s.corner<seat)))
+  warnings.push('Reduce the outer bevel to leave room for the corner screw heads.');
  if(s.rows<61||Math.min(s.front,s.back)<28||s.bore>4.5)
   warnings.push('The centre bores need more material around the joint.');
  if(s.bw<4*s.pitch+s.hole || Math.min(s.offset,s.bd-s.offset)<(s.rows+s.hole)/2)
@@ -252,7 +259,10 @@ function inspect(){
   if(Math.max(l.slot,c.w/2)>c.pitch/2-reach-c.seam/2-1.2)msg.push('leave a thicker wall by the T joint');
   if(l.slot+4.5>c.pitch/2)msg.push('leave room for the number strip screw tabs');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
-  if(c.grip>c.pitch-2||c.cut>=c.front)msg.push('grip exceeds frame');
+  if(c.grip&&c.cut){
+   if(c.grip/2+c.gripBevel+1>c.pitch/2-reach-c.seam/2||c.cut>=c.front)msg.push('grip exceeds frame');
+   if(2*c.gripBevel>=Math.min(c.cut,c.grip))msg.push('reduce the grip bevel to less than half the grip width and depth');
+  }
   if(2*c.bevel>=Math.min(c.w,c.d))msg.push('reduce the inner bevel to less than half the shorter side');
   if(c.span+c.port>c.w || c.port>c.d || c.span+Math.SQRT2*c.port>c.w+c.d-2*c.bevel)msg.push('feed holes obstructed');
   if(c.w/2>c.bw/2-Math.abs((i-1.5)*c.pitch)||c.d/2>Math.min(c.offset,c.bd-c.offset))msg.push('floor extends past PCB');
@@ -263,7 +273,7 @@ function inspect(){
   if(c.bite>c.lt-.4||c.bite<c.lift+.6)msg.push('adjust tooth engagement for the acrylic thickness');
   if(l.root-5<-c.ld/2||l.inner+3>0||c.flex>c.cap||l.inner<-c.lw/2+c.gap+1)msg.push('check tab dimensions');
   if(1.5*c.flex*(c.bite+.6)/(c.beam*c.beam)>.012)msg.push('lengthen the flexible tab or reduce its thickness');
-  if(c.grip>0&&c.front-c.cut>=c.ld/2)msg.push('grip recess does not reach lid');
+  if(c.grip&&c.cut&&c.front-c.cut>=c.ld/2)msg.push('grip recess does not reach lid');
   if(msg.length)warnings.push('Chamber '+chamberNumber(i)+' — '+msg.join(', ')+'.');
  }
  return {warnings,half,depth};
@@ -292,6 +302,13 @@ function chamberOpening(x,c){
  if(!b)return rounded(x,0,c.w,c.d);
  return [[x+w,d-b],[x+w-b,d],[x-w+b,d],[x-w,d-b],
          [x-w,-d+b],[x-w+b,-d],[x+w-b,-d],[x+w,-d+b]];
+}
+// Flare the mouth and clip both inside corners in plan.
+function fingerRecess(x,c){
+ const u=c.grip/2,b=c.front,a=b-c.cut,r=Math.min(c.gripBevel,c.cut/2,u);
+ if(!r)return [[x+u,b],[x+u,a],[x-u,a],[x-u,b]];
+ return [[x+u+r,b],[x+u,b-r],[x+u,a+r],[x+u-r,a],
+         [x-u+r,a],[x-u,a+r],[x-u,b-r],[x-u-r,b]];
 }
 // Upright with the connector at the back. The same outlines drive preview and STL.
 function numeral(i,x,y,height){
@@ -344,6 +361,27 @@ function geometry(solids=null){
  }
  function block(x,y,z,w,d,h,col,glass=false){
   if(w>0&&d>0)prism(rounded(x,y,w,d),z,h,col,[],glass);
+ }
+ // Sweep a triangular chamfer along each side of the recess, following
+ // its flared mouth. The sloping surface faces up in print orientation.
+ function gripCorners(x,c,z,color){
+  const r=Math.min(c.gripBevel,c.cut/2,c.grip/4,c.h/2);
+  if(!r)return;
+  const path=fingerRecess(x,c);
+  for(const sign of [-1,1]){
+   const sections=path.slice(0,4).map(([u,y])=>{
+    const edge=x+sign*(u-x);
+    return [[edge,y,z],[edge-sign*r,y,z],[edge,y,z+r]];
+   });
+   for(let j=1;j<sections.length;j++){
+    const a=sections[j-1],b=sections[j];
+    if(a[0][1]===b[0][1])continue;
+    if(solids)solids.push({side,part,hull:[...a,...b],tab:null});
+    const slope=(a[0][0]-b[0][0])/(a[0][1]-b[0][1]);
+    face([[a[1],b[1],b[2],a[2]]],tint(color,.89+sign*(.09+.055*slope)));
+   }
+   face([sections[0]],tint(color,.94));
+  }
  }
  if(plate){
   block(0,0,-2,plateSize,plateSize,2,'#345157');
@@ -401,10 +439,18 @@ function geometry(solids=null){
    const edgeX=near?reach+sign*s.seam/2:sign*p;
    const padH=hood.under;
    const holes=far?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore)):[];
+   // Use one rear profile for the pad, cover and strip so their bevels line up.
+   function rearOutline(inner){
+    const lo=Math.min(inner,sign*end),hi=Math.max(inner,sign*end);
+    const r=far?s.corner:0;
+    const path=r&&sign<0?[[lo,rearY+r],[lo+r,rearY]]:[[lo,rearY]];
+    if(r&&sign>0)path.push([hi-r,rearY],[hi,rearY+r]);
+    else path.push([hi,rearY]);
+    return [...path,[hi,-s.back],[lo,-s.back]];
+   }
    part='base';
    // Pads carry the screw load. Rectangular walls keep the cable mouth open.
-   if(far)prism(rounded(sign*(hood.pad+end)/2,(rearY-s.back)/2,end-hood.pad,
-    -s.back-rearY),zshift,padH,materials.Frame,holes);
+   if(far)prism(rearOutline(sign*hood.pad),zshift,padH,materials.Frame,holes);
    if(!rear){
     const from=near?s.access/2:p,to=far?hood.pad:p;
     block(sign*(from+to)/2,back-s.skirt/2,zshift,to-from,s.skirt,padH,materials.Frame);
@@ -412,15 +458,14 @@ function geometry(solids=null){
    if(near)block(sign*(s.access+s.rib)/2,(back-s.back)/2,zshift,s.rib,-s.back-back,padH,materials.Frame);
    if(!single)block(sign*p,(back-s.back)/2,zshift,s.rib,-s.back-back,padH,materials.Frame);
    part='top';
-   prism(rounded((edgeX+sign*end)/2,(rearY-s.back)/2,Math.abs(sign*end-edgeX),-s.back-rearY),
-     hood.under+raise,s.skin,materials.Cover,holes);
+   prism(rearOutline(edgeX),hood.under+raise,s.skin,materials.Cover,holes);
    // Flat strips share the rear fasteners. Only the left strip reaches
    // the centre screw, just like the asymmetric rail joint below it.
    part='numbers';
    const z=hood.top+raise+(split?16:0),y=-s.rows/2;
    const lo=Math.min(edgeX,sign*end),hi=Math.max(edgeX,sign*end);
    // A little extra clearance lets the strips drop over the screw pattern.
-   const outline=[[lo,rearY],[hi,rearY],[hi,-s.back]];
+   const outline=rearOutline(edgeX).slice(0,-1);
    const bores=far?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore+.1)):[];
    for(let j=2;j>=-2;j--){
     const x=j*p;
@@ -443,7 +488,7 @@ function geometry(solids=null){
   const a=-c.back,b=c.front,slot=l.slot,ledge=slot-c.lip;
   const frame=mode==='Joint'?(i<2?'#77b9ae':'#e6bb76'):(target===i)?'#e5b56d':materials.Frame;
   const seam=joint(c,side);
-  function frameLayer(kind,start,h,color){
+  function frameLayer(kind,start,h,color,recess=false){
    const path=[i===2?seam[0]:[left,a],i===1?seam[0]:[right,a]];
    const holes=[];
    function halfHoles(at,dir,ys){
@@ -458,12 +503,10 @@ function geometry(solids=null){
    if(i===0||i===2)halfHoles(right,1,[-c.rows/2,c.rows/2]);
    if(i===1){
     path.push(...seam.slice(1));holes.push(circle(0,-c.rows/2,c.bore));
-   }else path.push([right,b]);
+   }else if(i===3&&c.corner)path.push([right,b-c.corner],[right-c.corner,b]);
+   else path.push([right,b]);
    if(kind==='base'){
-    if(c.grip&&c.cut){
-     const u=c.grip/2;
-     path.push([x+u,b],[x+u,b-c.cut],[x-u,b-c.cut],[x-u,b]);
-    }
+    if(recess)path.push(...fingerRecess(x,c));
     holes.push(chamberOpening(x,c));
    }else if(kind==='web'){
     path.push([x+slot,b],[x+slot,-c.ld/2],[x-slot,-c.ld/2],[x-slot,b]);
@@ -474,7 +517,8 @@ function geometry(solids=null){
    }
    if(i===2){
     path.push(...seam.slice(1).reverse());holes.push(circle(0,c.rows/2,c.bore));
-   }else path.push([left,b]);
+   }else if(i===0&&c.corner)path.push([left+c.corner,b],[left,b-c.corner]);
+   else path.push([left,b]);
    if(i===1||i===3)halfHoles(left,-1,[c.rows/2,-c.rows/2]);
    if(i===0||i===3)for(const y of [-c.rows/2,c.rows/2])holes.push(circle(x+(i===0?-1:1)*p/2,y,c.bore));
    prism(path,start,h,color,holes);
@@ -486,6 +530,10 @@ function geometry(solids=null){
     const u=x-c.w/2,v=x+c.w/2;
     block((lft+u)/2,-.25,zshift,u-lft,.5,c.h,frame);
     block((rgt+v)/2,-.25,zshift,rgt-v,.5,c.h,frame);
+   }else if(c.grip&&c.cut){
+    frameLayer('base',zshift,c.h/2,frame);
+    frameLayer('base',zshift+c.h/2,c.h/2,frame,true);
+    gripCorners(x,c,zshift+c.h/2,frame);
    }else frameLayer('base',zshift,c.h,frame);
   }
   part='top';
@@ -670,7 +718,7 @@ function update(){
   (focus<0?'Four stations':('Chamber '+chamberNumber(focus)))+
   (mode==='Section'?' · Centre section':exploded?' · Exploded':'')+
   '<span>'+ (focus<0&&target<0?'Shared':('Chamber '+chamberNumber(target>=0?target:focus)))+' opening   '+fmt(c.w)+' × '+fmt(c.d)+' × '+fmt(c.h)+' mm</span>';
- $('#derived').textContent='Track width '+fmt(c.lw+2*c.gap)+' mm · Slot height '+fmt(c.lt+c.lift)+' mm · Flat top '+fmt(hood.top)+' mm above PCB · Raised numbers reach '+fmt(hood.top+s.strip+s.relief)+' mm.';
+ $('#derived').textContent='Grip height '+fmt(c.grip&&c.cut?c.h/2:0)+' mm · Track width '+fmt(c.lw+2*c.gap)+' mm · Slot height '+fmt(c.lt+c.lift)+' mm · Flat top '+fmt(hood.top)+' mm above PCB · Raised numbers reach '+fmt(hood.top+s.strip+s.relief)+' mm.';
  $('#travel').textContent=target<0?Math.round(travel*100)+'%':fmt(travel*c.ld)+' mm';
  $('#slide').previousElementSibling.textContent=target<0?'Slide lids':'Slide lid '+chamberNumber(target);
  $('#slide').value=Math.round(travel*100);

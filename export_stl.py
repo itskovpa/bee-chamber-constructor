@@ -44,6 +44,8 @@ def contour(points):
 
 
 def extrude(item):
+    if 'hull' in item:
+        return Manifold.hull_points(np.asarray(item['hull'], dtype=float))
     section = contour(item['outer'])
     for hole in item['holes']:
         section -= contour(hole)
@@ -85,6 +87,24 @@ def clearance_check(base, top, released, numbers, job, side):
         for dx in [-c['span']/2, c['span']/2]:
             check_clear(body, Manifold.cylinder(c['h'], c['port']/2, -1, 48).translate(
                 (x + dx, 0, 0)), 'feed hole')
+
+        if c['grip'] and c['cut']:
+            # The central portion must be completely open above mid-height
+            # and backed by solid material all the way down to the board.
+            width = c['grip'] - 2*c['gripBevel']
+            bevel = min(c['gripBevel'], c['grip']/4, c['h']/2)
+            lower = Manifold.cube((width, c['cut'], c['h']/2)).translate(
+                (x-width/2, c['front']-c['cut'], 0))
+            if (lower - base).volume() > 1e-5:
+                raise ValueError(f'Missing recess floor in chamber {4-i}')
+            # Above the floor bevel the full central width must be clear.
+            if bevel < c['h']/2:
+                upper = Manifold.cube((width, c['cut'], c['h']/2-bevel)).translate(
+                    (x-width/2, c['front']-c['cut'], c['h']/2+bevel))
+                check_clear(base, upper, 'upper finger recess')
+            centre = Manifold.cube((width, c['cut']-2*c['gripBevel'], c['h']/2)).translate(
+                (x-width/2, c['front']-c['cut']+c['gripBevel'], c['h']/2))
+            check_clear(base, centre, 'finger recess floor')
 
         # Validate maximum slot occupancy, then try pulling a real-size panel
         # past the tooth at both extremes of its lateral and vertical play.
@@ -174,11 +194,10 @@ def verify(mesh, count):
         raise ValueError('Not a closed solid or unexpected component count')
     if abs(mesh.bounds[0, 2]) > 1e-5:
         raise ValueError('Part is not flat on the bed')
-    # Every wall must be vertical and every downward face on the bed.
+    # Upward-facing chamfers need no support. Reject any downward face
+    # above the build surface, including sloping overhangs.
     nz = mesh.face_normals[:, 2]
-    if np.any((np.abs(nz) > 1e-5) & (np.abs(nz) < .99999)):
-        raise ValueError('Sloped face in a square-cut part')
-    unsupported = (nz < -.99999) & (mesh.triangles[:, :, 2].max(axis=1) > 1e-5)
+    unsupported = (nz < -1e-5) & (mesh.triangles[:, :, 2].max(axis=1) > 1e-5)
     if unsupported.any():
         raise ValueError(f'Unsupported triangles: {mesh.triangles[unsupported][:3]}')
 
@@ -186,7 +205,7 @@ def verify(mesh, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('design', nargs='?', type=Path)
-    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'numbered')
+    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'grip')
     args = parser.parse_args()
     job = profiles(args.design)
     halves = [make_half(job, side) for side in (-1, 1)]
@@ -250,14 +269,14 @@ def main():
     strip = Manifold.cube((18, s['back']+s['front'], 4)).translate((-9, -s['back'], 0))
     pair('joint-test', *(printable(body ^ strip) for body in bases), axis=0)
 
-    # Reuse the complete station 4 track and a 4 mm slice of its support
-    # frame. This coupon accepts the full acrylic sheet and four fasteners.
+    # Keep the whole finger recess and 2 mm of material beneath it.
     start = -job['hood']['edge']
     w = -s['pitch']+4-start
     def crop(z, h):
         return Manifold.cube((w, s['front']+s['pull']+s['back'], h)).translate(
             (start, -s['back'], z))
-    trial = printable(bases[0] ^ crop(s['h']-4, 4))
+    trial_h = s['h']/2 + 2
+    trial = printable(bases[0] ^ crop(s['h']-trial_h, trial_h))
     rail = printable(tops[0] ^ crop(0, job['hood']['top']+1), True)
     pair('latch-test', trial, rail)
     args.out.mkdir(exist_ok=True, parents=True)
