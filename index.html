@@ -122,9 +122,9 @@ const ids=[0,1,2,3], chamberNumber=i=>4-i;
 const groups=[
  ['Chamber',[
   ['w','Inside width',71.7,20,115,.1],['d','Inside depth',61.7,15,115,.1],
-  ['h','Clear height',22,4,90,.1],['bevel','Inner bevel',4,0,20,.1],
+  ['h','Clear height',22,4,90,.1],['innerRadius','Inner radius',4,0,20,.1],
   ['grip','Grip width',24,0,45,.5],['cut','Grip depth',8,0,20,.1],
-  ['gripBevel','Grip bevel',2.5,0,8,.1]]],
+  ['gripRadius','Grip radius',2.5,0,8,.1]]],
  ['Acrylic lid',[
   ['lw','Width',75,20,125,.1],['ld','Depth',70,20,135,.1],['lt','Thickness',3,.5,10,.1]]],
  ['Rails & latch',[
@@ -139,7 +139,7 @@ const groups=[
   ['air','Clearance',2,.2,6,.1],['skin','Roof thickness',2,1,5,.1],
   ['rib','Rib width',2,1.2,3,.1],['skirt','Rear wall',2,1.6,4,.1]]],
  ['Frame halves',[
-  ['corner','Outer bevel',3,0,6,.1],
+  ['corner','Outer radius',3,0,6,.1],
   ['end','End margin',5,0,25,.1],['back','Rear wall reach',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
   ['bore','Screw bore Ø',3.4,1,8,.1],['seam','Joint gap',.3,.15,.6,.05],['pull','Pull projection',5.5,4,10,.5]]],
  ['Number strips',[
@@ -153,7 +153,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:7,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:8,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let released=false,platePart='base';
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
@@ -166,17 +166,23 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(![1,2,3,4,5,6,7].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2,3,4,5,6,7,8].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
- if(obj.version<5)result.shared.bevel=0;
- for(const [i,source] of [obj.shared,...obj.overrides].entries()){
-  if(!source||typeof source!=='object'||Array.isArray(source))throw Error();
+ if(obj.version<5)result.shared.innerRadius=0;
+ for(const [i,raw] of [obj.shared,...obj.overrides].entries()){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error();
+  const source={...raw};
+  if(obj.version<8){
+   for(const [prev,key] of [['bevel','innerRadius'],['gripBevel','gripRadius']]){
+    if(Object.hasOwn(source,prev)){source[key]=source[prev];delete source[prev]}
+   }
+  }
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
-   if(obj.version<7&&['gripBevel','corner'].includes(k))continue;
+   if(obj.version<7&&['gripRadius','corner'].includes(k))continue;
    if(obj.version<6&&['strip','digit','relief'].includes(k))continue;
-   if(obj.version<5&&k==='bevel')continue;
+   if(obj.version<5&&k==='innerRadius')continue;
    if(obj.version<3&&k==='seam')continue;
    if(obj.version<4&&['arm','flex','beam','split','bite','play','skirt','pull'].includes(k))continue;
    if(obj.version===1&&!i&&groups[3][1].some(f=>f[0]===k)&&!Object.hasOwn(source,k))continue;
@@ -242,10 +248,13 @@ function inspect(){
  if(hood.edge<s.bw/2)warnings.push('The cover is narrower than the PCB.');
  if(rearMounts(s,1).some(([x,y])=>x<hood.pad+3.3||x>hood.edge-3.3||y>-s.back-3.3))
   warnings.push('Rear mounts need more room on the end pads.');
- const seat=Math.SQRT2*(s.bore/2+1.6);
- if(s.corner && (s.end+s.front-s.rows/2-s.corner<seat||
-    rearMounts(s,1).some(([x,y])=>hood.edge-x+y+hood.extent+s.skirt-s.corner<seat)))
-  warnings.push('Reduce the outer bevel to leave room for the corner screw heads.');
+ // Signed clearance inside a rounded corner, measured to the screw centre.
+ const clearance=(u,v,r)=>r-Math.hypot(Math.max(0,r-u),Math.max(0,r-v))+
+  Math.max(0,Math.min(u,v)-r);
+ const seat=s.bore/2+1.6;
+ if(s.corner && (clearance(s.end,s.front-s.rows/2,s.corner)<seat||
+    rearMounts(s,1).some(([x,y])=>clearance(hood.edge-x,y+hood.extent+s.skirt,s.corner)<seat)))
+  warnings.push('Reduce the outer radius or increase the margins for the corner screw heads.');
  if(s.rows<61||Math.min(s.front,s.back)<28||s.bore>4.5)
   warnings.push('The centre bores need more material around the joint.');
  if(s.bw<4*s.pitch+s.hole || Math.min(s.offset,s.bd-s.offset)<(s.rows+s.hole)/2)
@@ -260,11 +269,11 @@ function inspect(){
   if(l.slot+4.5>c.pitch/2)msg.push('leave room for the number strip screw tabs');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
   if(c.grip&&c.cut){
-   if(c.grip/2+c.gripBevel+1>c.pitch/2-reach-c.seam/2||c.cut>=c.front)msg.push('grip exceeds frame');
-   if(2*c.gripBevel>=Math.min(c.cut,c.grip))msg.push('reduce the grip bevel to less than half the grip width and depth');
+   if(c.grip/2+c.gripRadius+1>c.pitch/2-reach-c.seam/2||c.cut>=c.front)msg.push('grip exceeds frame');
+   if(2*c.gripRadius>=Math.min(c.cut,c.grip,c.h))msg.push('reduce the grip radius to fit the recess width, depth and height');
   }
-  if(2*c.bevel>=Math.min(c.w,c.d))msg.push('reduce the inner bevel to less than half the shorter side');
-  if(c.span+c.port>c.w || c.port>c.d || c.span+Math.SQRT2*c.port>c.w+c.d-2*c.bevel)msg.push('feed holes obstructed');
+  if(2*c.innerRadius>=Math.min(c.w,c.d))msg.push('reduce the inner radius to less than half the shorter side');
+  if(clearance((c.w-c.span)/2,c.d/2,c.innerRadius)<c.port/2)msg.push('feed holes obstructed');
   if(c.w/2>c.bw/2-Math.abs((i-1.5)*c.pitch)||c.d/2>Math.min(c.offset,c.bd-c.offset))msg.push('floor extends past PCB');
   if((c.lw-c.w)/2-c.gap<1||c.ld/2-c.d/2<1)msg.push('lid has under 1 mm seating margin');
   if(c.ld/2+1.6>c.back||l.catchY+1.5>c.front)msg.push('lid leaves too little space for its stop or catch');
@@ -295,20 +304,35 @@ function rounded(x,y,w,d,r=0){
  return path;
 }
 const circle=(x,y,d)=>rounded(x,y,d,d,d/2);
-// The setback runs along each wall in plan. Extruding the same contour at
-// every height leaves a vertical face and no downward-facing ledge.
-function chamberOpening(x,c){
- const w=c.w/2,d=c.d/2,b=Math.min(c.bevel,w-.01,d-.01);
- if(!b)return rounded(x,0,c.w,c.d);
- return [[x+w,d-b],[x+w-b,d],[x-w+b,d],[x-w,d-b],
-         [x-w,-d+b],[x-w+b,-d],[x+w-b,-d],[x+w,-d+b]];
+// Quarter circles in plan. Use exact tangent endpoints at straight edges.
+const steps=16;
+function arc(x,y,r,from,to,n=steps){
+ return Array.from({length:n+1},(_,i)=>{
+  const t=(from+(to-from)*i/n)*Math.PI/2;
+  const unit=v=>Math.abs(v)<1e-12?0:v;
+  return [x+r*unit(Math.cos(t)),y+r*unit(Math.sin(t))];
+ });
 }
-// Flare the mouth and clip both inside corners in plan.
-function fingerRecess(x,c){
- const u=c.grip/2,b=c.front,a=b-c.cut,r=Math.min(c.gripBevel,c.cut/2,u);
- if(!r)return [[x+u,b],[x+u,a],[x-u,a],[x-u,b]];
- return [[x+u+r,b],[x+u,b-r],[x+u,a+r],[x+u-r,a],
-         [x-u+r,a],[x-u,a+r],[x-u,b-r],[x-u-r,b]];
+function chamberOpening(x,c){
+ const w=c.w/2,d=c.d/2,r=Math.min(c.innerRadius,w-.01,d-.01);
+ if(!r)return rounded(x,0,c.w,c.d);
+ const n=Math.max(steps,Math.ceil(Math.sqrt(r/.01)*Math.PI/4));
+ return [[w-r,d-r],[r-w,d-r],[r-w,r-d],[w-r,r-d]]
+  .flatMap(([u,v],j)=>arc(x+u,v,r,j,j+1,n));
+}
+// Sweep a U-shaped cutter from the inner wall out to the front. Its
+// bottom arcs shrink to points at the back, forming spherical corners.
+// At the mouth both sides flare outward while the floor stays at half height.
+function gripSections(x,c,z){
+ const u=c.grip/2,b=c.front,a=b-c.cut,r=Math.min(c.gripRadius,c.cut/2,u,c.h/2);
+ function section(y,offset,q){
+  const half=[[offset+q,z+c.h/2],...(q?arc(offset,z+r,q,0,-1):
+   Array.from({length:steps+1},()=>[offset,z+r]))];
+  return [...half.map(([v,h])=>[x+v,y,h]),...half.reverse().map(([v,h])=>[x-v,y,h])];
+ }
+ if(!r)return [a,b].map(y=>[[x+u,y,z+c.h/2],[x+u,y,z],[x-u,y,z],[x-u,y,z+c.h/2]]);
+ return [...arc(0,a+r,r,-1,0).map(([q,y])=>section(y,u-r,q)),
+         ...arc(u,b-r,r,2,1).map(([offset,y])=>section(y,offset,r))];
 }
 // Upright with the connector at the back. The same outlines drive preview and STL.
 function numeral(i,x,y,height){
@@ -362,25 +386,26 @@ function geometry(solids=null){
  function block(x,y,z,w,d,h,col,glass=false){
   if(w>0&&d>0)prism(rounded(x,y,w,d),z,h,col,[],glass);
  }
- // Sweep a triangular chamfer along each side of the recess, following
- // its flared mouth. The sloping surface faces up in print orientation.
- function gripCorners(x,c,z,color){
-  const r=Math.min(c.gripBevel,c.cut/2,c.grip/4,c.h/2);
-  if(!r)return;
-  const path=fingerRecess(x,c);
-  for(const sign of [-1,1]){
-   const sections=path.slice(0,4).map(([u,y])=>{
-    const edge=x+sign*(u-x);
-    return [[edge,y,z],[edge-sign*r,y,z],[edge,y,z+r]];
-   });
-   for(let j=1;j<sections.length;j++){
-    const a=sections[j-1],b=sections[j];
-    if(a[0][1]===b[0][1])continue;
-    if(solids)solids.push({side,part,hull:[...a,...b],tab:null});
-    const slope=(a[0][0]-b[0][0])/(a[0][1]-b[0][1]);
-    face([[a[1],b[1],b[2],a[2]]],tint(color,.89+sign*(.09+.055*slope)));
+ // Draw the same curved floor used by the STL cutter. The upper prism
+ // already supplies the straight wall above it.
+ function gripSurface(rows,z,color){
+  const last=rows.at(-1),end=last.length-2;
+  if(end===2)return;
+  for(let j=1;j<rows.length;j++){
+   const a=rows[j-1],b=rows[j];
+   for(let k=1;k<end;k++){
+    const [x,y,h]=a[k],dx=b[k][0]-x,dy=b[k][1]-y,dz=b[k][2]-h;
+    const ex=b[k+1][0]-b[k][0],ez=b[k+1][2]-b[k][2];
+    const nx=dy*ez,ny=dz*ex-dx*ez,nz=-dy*ex;
+    const len=Math.hypot(nx,ny,nz);
+    if(!len)continue;
+    const shade=.79+.17*(.46*nx+.89*ny+1.23*nz)/len;
+    face([[a[k],b[k],b[k+1],a[k+1]]],tint(color,shade));
    }
-   face([sections[0]],tint(color,.94));
+  }
+  for(const path of [last.slice(1,last.length/2),last.slice(last.length/2,-1)]){
+   const corner=path[0][2]>z?path[0]:path.at(-1);
+   face([[...path,[corner[0],corner[1],z]]],tint(color,.94));
   }
  }
  if(plate){
@@ -439,12 +464,12 @@ function geometry(solids=null){
    const edgeX=near?reach+sign*s.seam/2:sign*p;
    const padH=hood.under;
    const holes=far?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore)):[];
-   // Use one rear profile for the pad, cover and strip so their bevels line up.
+   // Use one rear profile for the pad, cover and strip so their fillets line up.
    function rearOutline(inner){
     const lo=Math.min(inner,sign*end),hi=Math.max(inner,sign*end);
     const r=far?s.corner:0;
-    const path=r&&sign<0?[[lo,rearY+r],[lo+r,rearY]]:[[lo,rearY]];
-    if(r&&sign>0)path.push([hi-r,rearY],[hi,rearY+r]);
+    const path=r&&sign<0?arc(lo+r,rearY+r,r,2,3):[[lo,rearY]];
+    if(r&&sign>0)path.push(...arc(hi-r,rearY+r,r,3,4));
     else path.push([hi,rearY]);
     return [...path,[hi,-s.back],[lo,-s.back]];
    }
@@ -488,7 +513,7 @@ function geometry(solids=null){
   const a=-c.back,b=c.front,slot=l.slot,ledge=slot-c.lip;
   const frame=mode==='Joint'?(i<2?'#77b9ae':'#e6bb76'):(target===i)?'#e5b56d':materials.Frame;
   const seam=joint(c,side);
-  function frameLayer(kind,start,h,color,recess=false){
+  function frameLayer(kind,start,h,color,grip=null){
    const path=[i===2?seam[0]:[left,a],i===1?seam[0]:[right,a]];
    const holes=[];
    function halfHoles(at,dir,ys){
@@ -503,10 +528,14 @@ function geometry(solids=null){
    if(i===0||i===2)halfHoles(right,1,[-c.rows/2,c.rows/2]);
    if(i===1){
     path.push(...seam.slice(1));holes.push(circle(0,-c.rows/2,c.bore));
-   }else if(i===3&&c.corner)path.push([right,b-c.corner],[right-c.corner,b]);
+   }else if(i===3&&c.corner)path.push(...arc(right-c.corner,b-c.corner,c.corner,0,1));
    else path.push([right,b]);
    if(kind==='base'){
-    if(recess)path.push(...fingerRecess(x,c));
+    if(grip&&!solids){
+     const rim=grip.map(row=>row[0].slice(0,2)).reverse();
+     path.push(...rim,...grip.map(row=>row.at(-1).slice(0,2)));
+     gripSurface(grip,start,color);
+    }
     holes.push(chamberOpening(x,c));
    }else if(kind==='web'){
     path.push([x+slot,b],[x+slot,-c.ld/2],[x-slot,-c.ld/2],[x-slot,b]);
@@ -517,11 +546,12 @@ function geometry(solids=null){
    }
    if(i===2){
     path.push(...seam.slice(1).reverse());holes.push(circle(0,c.rows/2,c.bore));
-   }else if(i===0&&c.corner)path.push([left+c.corner,b],[left,b-c.corner]);
+   }else if(i===0&&c.corner)path.push(...arc(left+c.corner,b-c.corner,c.corner,1,2));
    else path.push([left,b]);
    if(i===1||i===3)halfHoles(left,-1,[c.rows/2,-c.rows/2]);
    if(i===0||i===3)for(const y of [-c.rows/2,c.rows/2])holes.push(circle(x+(i===0?-1:1)*p/2,y,c.bore));
    prism(path,start,h,color,holes);
+   if(grip&&solids)solids.at(-1).grip=grip;
   }
   part='base';
   if(visible.has('Frame')){
@@ -532,8 +562,7 @@ function geometry(solids=null){
     block((rgt+v)/2,-.25,zshift,rgt-v,.5,c.h,frame);
    }else if(c.grip&&c.cut){
     frameLayer('base',zshift,c.h/2,frame);
-    frameLayer('base',zshift+c.h/2,c.h/2,frame,true);
-    gripCorners(x,c,zshift+c.h/2,frame);
+    frameLayer('base',zshift+c.h/2,c.h/2,frame,gripSections(x,c,zshift+c.h/2));
    }else frameLayer('base',zshift,c.h,frame);
   }
   part='top';

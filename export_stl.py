@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from manifold3d import CrossSection, Manifold, OpType
+from manifold3d import CrossSection, Manifold, Mesh64, OpType
 import numpy as np
 import trimesh
 
@@ -43,13 +43,36 @@ def contour(points):
     return CrossSection(np.ascontiguousarray(path))
 
 
+def grip_cutter(rows):
+    """Join the constructor's front-facing sections into a closed cutting tool."""
+    points = np.array(rows, dtype=float)
+    # Carry the cutter past the front and top to avoid coincident faces.
+    points[:, [0, -1], 2] += 1
+    points = np.concatenate((points, points[-1:] + [0, 1, 0]))
+    count, width, _ = points.shape
+    # The first section collapses each corner arc to a single vertex.
+    vertices, indices = np.unique(points.reshape(-1, 3), axis=0, return_inverse=True)
+    rings = indices.reshape(count, width)
+    triangles = []
+    for front, back in zip(rings[1:], rings[:-1]):
+        for i in range(width):
+            triangles.extend([(back[i-1], back[i], front[i]),
+                              (back[i-1], front[i], front[i-1])])
+    for ring in [rings[0, ::-1], rings[-1]]:
+        triangles.extend((ring[0], ring[i], ring[i+1]) for i in range(1, width-1))
+    faces = np.array([t for t in triangles if len(set(t)) == 3], dtype=np.uint64)
+    cutter = Manifold(Mesh64(vertices, faces))
+    if cutter.is_empty() or cutter.volume() <= 0:
+        raise ValueError(f'Invalid grip profile: {cutter.status()}')
+    return cutter
+
+
 def extrude(item):
-    if 'hull' in item:
-        return Manifold.hull_points(np.asarray(item['hull'], dtype=float))
     section = contour(item['outer'])
     for hole in item['holes']:
         section -= contour(hole)
-    return Manifold.extrude(section, item['length']).translate((0, 0, item['start']))
+    body = Manifold.extrude(section, item['length']).translate((0, 0, item['start']))
+    return body - grip_cutter(item['grip']) if 'grip' in item else body
 
 
 def mounts(job, side):
@@ -91,19 +114,18 @@ def clearance_check(base, top, released, numbers, job, side):
         if c['grip'] and c['cut']:
             # The central portion must be completely open above mid-height
             # and backed by solid material all the way down to the board.
-            width = c['grip'] - 2*c['gripBevel']
-            bevel = min(c['gripBevel'], c['grip']/4, c['h']/2)
+            radius = c['gripRadius']
+            width = c['grip'] - 2*radius
             lower = Manifold.cube((width, c['cut'], c['h']/2)).translate(
                 (x-width/2, c['front']-c['cut'], 0))
             if (lower - base).volume() > 1e-5:
                 raise ValueError(f'Missing recess floor in chamber {4-i}')
-            # Above the floor bevel the full central width must be clear.
-            if bevel < c['h']/2:
-                upper = Manifold.cube((width, c['cut'], c['h']/2-bevel)).translate(
-                    (x-width/2, c['front']-c['cut'], c['h']/2+bevel))
-                check_clear(base, upper, 'upper finger recess')
-            centre = Manifold.cube((width, c['cut']-2*c['gripBevel'], c['h']/2)).translate(
-                (x-width/2, c['front']-c['cut']+c['gripBevel'], c['h']/2))
+            # Above the floor fillet the full central width must be clear.
+            upper = Manifold.cube((width, c['cut'], c['h']/2-radius)).translate(
+                (x-width/2, c['front']-c['cut'], c['h']/2+radius))
+            check_clear(base, upper, 'upper finger recess')
+            centre = Manifold.cube((width, c['cut']-radius, c['h']/2)).translate(
+                (x-width/2, c['front']-c['cut']+radius, c['h']/2))
             check_clear(base, centre, 'finger recess floor')
 
         # Validate maximum slot occupancy, then try pulling a real-size panel
@@ -194,7 +216,7 @@ def verify(mesh, count):
         raise ValueError('Not a closed solid or unexpected component count')
     if abs(mesh.bounds[0, 2]) > 1e-5:
         raise ValueError('Part is not flat on the bed')
-    # Upward-facing chamfers need no support. Reject any downward face
+    # Upward-facing fillets need no support. Reject any downward face
     # above the build surface, including sloping overhangs.
     nz = mesh.face_normals[:, 2]
     unsupported = (nz < -1e-5) & (mesh.triangles[:, :, 2].max(axis=1) > 1e-5)
@@ -205,7 +227,7 @@ def verify(mesh, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('design', nargs='?', type=Path)
-    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'grip')
+    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'fillet')
     args = parser.parse_args()
     job = profiles(args.design)
     halves = [make_half(job, side) for side in (-1, 1)]

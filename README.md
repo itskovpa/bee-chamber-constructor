@@ -4,7 +4,7 @@ Open [index.html](index.html) locally to edit the assembly in millimetres. [Slid
 
 ## Print and check the fit
 
-With the cable connector at the back and the lids sliding towards you, the chambers read **4, 3, 2, 1** from left to right. Each finger recess opens through the upper 11 mm of the front wall. The lower 11 mm stays solid. Use the matching bases, rail tops and number strips so the 3 mm bevels line up around the four outside corners.
+With the cable connector at the back and the lids sliding towards you, the chambers read **4, 3, 2, 1** from left to right. Each finger recess opens through the upper 11 mm of the front wall. The lower 11 mm stays solid. Use the matching bases, rail tops and number strips so the 3 mm fillets line up around the four outside corners.
 
 The assembly uses six printed pieces. Separate strips let the raised digits print face up while the rail tops lie flat upside down. Import the STLs in millimetres at 100% and keep the supplied orientation.
 
@@ -29,21 +29,21 @@ Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 C
 | --- | --- | --- | --- |
 | Latch and grip test | 99 × 169.5 | 54 min | 30 g |
 | Joint test | 34 × 78 | 17 min | 5 g |
-| Bases | 189 × 221.634 | 3 h 25 min | 145 g |
+| Bases | 189 × 221.634 | 3 h 21 min | 145 g |
 | Tops | 189 × 232.634 | 1 h 33 min | 54 g |
 | Number strips | 189 × 78.634 | 30 min | 17 g |
 
 ## Edit and export
 
-The grip height always follows half the chamber's clear height, including per-chamber overrides. **Chamber → Grip bevel** flares the entrance, trims the back corners and bevels the lower side edges. With a 24 mm grip width, 8 mm depth and 2.5 mm bevel, the mouth is 29 mm wide and the back is 19 mm wide at the lid. The acrylic overhangs the recess by 2.5 mm. The wall between the recess and chamber is 1.65 mm thick.
+The grip height always follows half the chamber's clear height, including per-chamber overrides. **Chamber → Grip radius** rounds the entrance, the back corners and the transition from the side walls to the floor. With a 24 mm grip width, 8 mm depth and 2.5 mm radius, the mouth is 29 mm wide and the back is 19 mm wide at the lid. The acrylic overhangs the recess by 2.5 mm. The wall between the recess and chamber is 1.65 mm thick.
 
-**Frame halves → Outer bevel** adjusts the four outside corners together. Set either bevel control to zero for square edges. Older designs inherit the half-height recess and the new bevel defaults. The bottom chamfers face upward when printed, and the outer bevels are vertical. The slide channels, tooth contact faces and joint geometry are unchanged.
+**Frame halves → Outer radius** adjusts the four outside corners together. The bottom fillets face upward when printed, and the outer fillets run vertically. The slide channels, tooth contact faces and joint geometry are unchanged.
 
 **Number strips** sets the shared strip thickness, digit height and relief. The default digits are 14 mm tall and stand 0.8 mm above the strips. Saved overrides keep their physical positions, so an older override for the leftmost chamber now appears under 4.
 
-**Chamber → Inner bevel** sets the distance along each wall from the original corner. Each of the four diagonal faces spans the full chamber height and prints vertically. New designs use 4 mm per side. Zero restores square corners. Saved designs from before this control was added load with zero setback.
+**Chamber → Inner radius** rounds the four vertical corners inside each chamber. The default radius is 4 mm. Set any radius to zero for square corners. Saved bevel dimensions load as radii in millimetres. Check the preview before reprinting an older design.
 
-Use **All** for linked values or **1–4** to override dimensions per station. **Relink** restores shared values. Use **Joint** for the base seam, **Rear** for electronics clearance, **Section** for the slide channel and **Plate** for each print layout. **Explode** separates parts for inspection. Select **Lift tabs** or move the slider to see release. **Save design** and **Load** use local JSON. Old settings for rounded openings, rail bevels and sloped covers are superseded.
+Use **All** for linked values or **1–4** to override dimensions per station. **Relink** restores shared values. Use **Joint** for the base seam, **Rear** for electronics clearance, **Section** for the slide channel and **Plate** for each print layout. **Explode** separates parts for inspection. Select **Lift tabs** or move the slider to see release. **Save design** and **Load** use local JSON.
 
 With Python 3.13, Node.js and a virtual environment, run
 
@@ -52,10 +52,10 @@ python -m pip install numpy manifold3d==4.0.0 trimesh==5.2.5
 python export_stl.py
 ```
 
-The default directory is `print/grip`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, grip openings and floors, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
+The default directory is `print/fillet`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, grip openings and floors, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
 
 ## Assumptions
 
-The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm openings with 4 mm full-height internal corner bevels and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Rails, latches and joints keep their square profiles.
+The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm openings with 4 mm full-height internal corner radii and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Rails, latches and joints keep their square profiles.
 
 The electronics occupy an open-bottom rectangular cavity under each flat top. The cable opening is 28 mm wide. The plugged-in X9 envelope is assumed to be 22 mm wide and 10 mm tall above the PCB. The default roof underside is 25.8 mm above the PCB. Verify the actual components, cable and strain relief before use. The geometry omits a separate floor and dedicated ventilation holes.
