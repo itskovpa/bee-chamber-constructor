@@ -178,7 +178,7 @@ def verify(mesh, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('design', nargs='?', type=Path)
-    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'square')
+    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'bevelled')
     args = parser.parse_args()
     job = profiles(args.design)
     halves = [make_half(job, side) for side in (-1, 1)]

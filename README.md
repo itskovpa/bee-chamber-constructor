@@ -4,7 +4,7 @@ Open [index.html](index.html) locally to edit the assembly in millimetres. [Slid
 
 ## Print and check the fit
 
-Use the square-cut version as a complete set. The earlier sloped rails and dovetails do not mate with these parts. All files are in millimetres. Import at 100% and keep the supplied orientation.
+The bevelled bases accept the existing square-cut tops and T keys. If you have those tops already, only the bases need reprinting. The earlier sloped rails and dovetails do not mate with these parts. All files are in millimetres. Import at 100% and keep the supplied orientation.
 
 1. Print `bee-latch-test.stl` first. Flip the rail piece over and fasten it to the shallow test frame through the four aligned holes. Use a real 75 × 70 × 3 mm sheet to check sliding fit and tab spring-back. The sample reproduces the first channel and a 4 mm slice of its base.
 2. Print `bee-joint-test.stl` to check the two square T keys. Lower the right piece onto the left vertically. Check first-layer flare before changing **Joint gap** from 0.30 mm.
@@ -31,6 +31,8 @@ Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 C
 
 ## Edit and export
 
+**Chamber → Inner bevel** sets the distance along each wall from the original corner. Each of the four diagonal faces spans the full chamber height and prints vertically. New designs use 4 mm per side. Zero restores square corners. Saved designs from before this control was added load with zero setback.
+
 Use **All** for linked values or **1–4** to override dimensions per station. **Relink** restores shared values. Use **Joint** for the base seam, **Rear** for electronics clearance, **Section** for the slide channel and **Plate** for each print layout. **Explode** separates parts for inspection. Select **Lift tabs** or move the slider to see release. **Save design** and **Load** use local JSON. Old settings for rounded openings, rail bevels and sloped covers are superseded.
 
 With Python 3.13, Node.js and a virtual environment, run
@@ -40,10 +42,10 @@ python -m pip install numpy manifold3d==4.0.0 trimesh==5.2.5
 python export_stl.py
 ```
 
-The default directory is `print/square`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
+The default directory is `print/bevelled`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
 
 ## Assumptions
 
-The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm square-corner openings and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Only the round fastener bores interrupt the right-angled profiles.
+The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm openings with 4 mm full-height internal corner bevels and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Rails, latches and joints keep their square profiles.
 
 The electronics occupy an open-bottom rectangular cavity under each flat top. The cable opening is 28 mm wide. The plugged-in X9 envelope is assumed to be 22 mm wide and 10 mm tall above the PCB. The default roof underside is 25.8 mm above the PCB. Verify the actual components, cable and strain relief before use. The geometry omits a separate floor and dedicated ventilation holes.

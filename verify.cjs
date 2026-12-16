@@ -30,7 +30,30 @@ const path=require('node:path');
   assert.ok(Math.abs(hood.top-27.8)<1e-6);
   assert.ok(Math.abs(hood.under-25.8)<1e-6);
   assert.equal(await value('footprint(design.shared).topDepth'),112.317);
-  // Only bores are round. The joint, frame, latch and tracks are orthogonal.
+  // Four full-height corner bevels per opening. The joint and latch stay square.
+  await value(`(()=>{
+   const solids=[];geometry(solids);
+   const bases=solids.filter(f=>f.part==='base'&&f.holes.some(h=>h.length===8));
+   if(bases.length!==4)throw Error('missing chamber bevels');
+   for(const base of bases){
+    const path=base.holes.find(h=>h.length===8);
+    if(base.start!==0||base.length!==22)throw Error('incorrect bevel height');
+    let area=0;
+    for(let i=0;i<8;i++){
+     const [x,y]=path[i],[u,v]=path[(i+1)%8];
+     area+=x*v-y*u;
+     if(i%2===0&&(Math.abs(x-u)!==4||Math.abs(y-v)!==4))throw Error('incorrect setback');
+    }
+    if(Math.abs(area/2-(71.7*61.7-32))>1e-6)throw Error('incorrect area');
+   }
+   const old=fresh();old.version=4;delete old.shared.bevel;
+   if(validate(old).shared.bevel!==0)throw Error('old geometry changed');
+  })()`);
+  await scope(1);await change('bevel',0);await scope(-1);await change('bevel',5);
+  assert.deepEqual(await value('ids.map(i=>chamberOpening(0,config(i)).length)'),[8,4,8,8]);
+  await change('bevel',20);await change('d',40);
+  assert.match(await page.innerText('#issues'),/reduce the inner bevel/);
+  await page.click('#reset');
   await value(`(()=>{
    const solids=[];visible.delete("Board");visible.delete("Lids");geometry(solids);
    visible.add("Board");visible.add("Lids");

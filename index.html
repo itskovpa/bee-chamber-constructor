@@ -121,7 +121,7 @@ const ids=[0,1,2,3];
 const groups=[
  ['Chamber',[
   ['w','Inside width',71.7,20,115,.1],['d','Inside depth',61.7,15,115,.1],
-  ['h','Clear height',22,4,90,.1],
+  ['h','Clear height',22,4,90,.1],['bevel','Inner bevel',4,0,20,.1],
   ['grip','Grip width',24,0,45,.5],['cut','Grip depth',8,0,20,.1]]],
  ['Acrylic lid',[
   ['lw','Width',75,20,125,.1],['ld','Depth',70,20,135,.1],['lt','Thickness',3,.5,10,.1]]],
@@ -147,7 +147,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:4,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:5,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let released=false,platePart='base';
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
@@ -160,13 +160,15 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(![1,2,3,4].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2,3,4,5].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
+ if(obj.version<5)result.shared.bevel=0;
  for(const [i,source] of [obj.shared,...obj.overrides].entries()){
   if(!source||typeof source!=='object'||Array.isArray(source))throw Error();
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(obj.version<5&&k==='bevel')continue;
    if(obj.version<3&&k==='seam')continue;
    if(obj.version<4&&['arm','flex','beam','split','bite','play','skirt','pull'].includes(k))continue;
    if(obj.version===1&&!i&&groups[3][1].some(f=>f[0]===k)&&!Object.hasOwn(source,k))continue;
@@ -242,7 +244,8 @@ function inspect(){
   if(Math.max(l.slot,c.w/2)>c.pitch/2-reach-c.seam/2-1.2)msg.push('leave a thicker wall by the T joint');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
   if(c.grip>c.pitch-2||c.cut>=c.front)msg.push('grip exceeds frame');
-  if(c.span+c.port>c.w || c.port>c.d)msg.push('feed holes obstructed');
+  if(2*c.bevel>=Math.min(c.w,c.d))msg.push('reduce the inner bevel to less than half the shorter side');
+  if(c.span+c.port>c.w || c.port>c.d || c.span+Math.SQRT2*c.port>c.w+c.d-2*c.bevel)msg.push('feed holes obstructed');
   if(c.w/2>c.bw/2-Math.abs((i-1.5)*c.pitch)||c.d/2>Math.min(c.offset,c.bd-c.offset))msg.push('floor extends past PCB');
   if((c.lw-c.w)/2-c.gap<1||c.ld/2-c.d/2<1)msg.push('lid has under 1 mm seating margin');
   if(c.ld/2+1.6>c.back||l.catchY+1.5>c.front)msg.push('lid leaves too little space for its stop or catch');
@@ -273,6 +276,14 @@ function rounded(x,y,w,d,r=0){
  return path;
 }
 const circle=(x,y,d)=>rounded(x,y,d,d,d/2);
+// The setback runs along each wall in plan. Extruding the same contour at
+// every height leaves a vertical face and no downward-facing ledge.
+function chamberOpening(x,c){
+ const w=c.w/2,d=c.d/2,b=Math.min(c.bevel,w-.01,d-.01);
+ if(!b)return rounded(x,0,c.w,c.d);
+ return [[x+w,d-b],[x+w-b,d],[x-w+b,d],[x-w,d-b],
+         [x-w,-d+b],[x-w+b,-d],[x+w-b,-d],[x+w,-d+b]];
+}
 function geometry(solids=null){
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
  const stations=single?[focus]:ids;
@@ -419,7 +430,7 @@ function geometry(solids=null){
      const u=c.grip/2;
      path.push([x+u,b],[x+u,b-c.cut],[x-u,b-c.cut],[x-u,b]);
     }
-    holes.push(rounded(x,0,c.w,c.d));
+    holes.push(chamberOpening(x,c));
    }else if(kind==='web'){
     path.push([x+slot,b],[x+slot,-c.ld/2],[x-slot,-c.ld/2],[x-slot,b]);
    }else{
