@@ -1,6 +1,37 @@
 # Bee chamber constructor
 
-Open [index.html](index.html) locally to edit the assembly in millimetres. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. Both pages work offline. The animation exaggerates vertical dimensions for clarity.
+Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge browser. It contains the CAD engine and works offline. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. The animation exaggerates vertical dimensions for clarity.
+
+## Export from the constructor
+
+Choose **Export → Both → Four files per format → Download ZIP** for the default set. The eight files represent six printed pieces. Each top file includes the matching number strip as a second body. The two bodies stay separate so the rail can print upside down and the numbers can print face up.
+
+| File stem | STL print layout | STEP solids |
+| --- | --- | --- |
+| `bee-base-left` | Left base, PCB face down | Left base |
+| `bee-base-right` | Right base, PCB face down | Right base |
+| `bee-top-left` | Left rail top and 4–3 strip, 8 mm apart | Both in assembled positions |
+| `bee-top-right` | Right rail top and 2–1 strip, 8 mm apart | Both in assembled positions |
+
+Select one item and one format for a direct download. **Save design** still saves editable JSON. Exports use the current dimensions and individual chamber overrides. They ignore camera position, hidden layers, exploded views and lid motion. The PCB and acrylic sheets are references and are excluded.
+
+- **STL** uses millimetres and print orientation. Choose a print plate, a fit test or individual parts. Keep the supplied orientation in the slicer.
+- **STEP (.stp)** retains solid geometry, including circular bores and curved surfaces. Parts share the same assembly coordinates. Choose **Assembly** to open the entire model in one CAD file. Open individual STEP files at their original coordinates to align them.
+- **Complete kit** includes both formats, the STEP assembly, design JSON and print layouts that fit the bed. Correct dimension warnings before exporting. All processing happens locally.
+
+## Build from source
+
+Use Node.js 22 or later. Run the following in the project directory.
+
+```sh
+npm ci
+npm run build
+npm test
+```
+
+The build produces `export-engine.js` for [index.html](index.html) and a portable single file at `print/Bee-chamber-constructor.html`. Keep the script beside the source page or copy the portable file on its own. Rebuild after changing source files. Tests use Google Chrome and exercise downloads with network access disabled.
+
+The dedicated worker uses Manifold for STL, Replicad and OpenCascade for STEP, and fflate for ZIP files. Dependency versions are pinned in the lockfile. The portable HTML includes third-party notices and licences. The OpenCascade bindings are distributed under LGPL 2.1. To replace the library, install the desired build of [replicad-opencascadejs](https://github.com/sgenoud/replicad/tree/main/packages/replicad-opencascadejs) and rebuild.
 
 ## Print and check the fit
 
@@ -10,7 +41,7 @@ The assembly uses six printed pieces. Separate strips let the raised digits prin
 
 1. Print `bee-latch-test.stl` first. Flip the rail piece over and fasten it to the test frame through the four aligned holes. Use a real 75 × 70 × 3 mm sheet to check finger access, sliding fit and tab spring-back. The sample reproduces the leftmost channel (4) and the upper 13 mm of its base, including 2 mm of material beneath the full recess.
 2. Print `bee-joint-test.stl` to check the two square T keys. Lower the right piece onto the left vertically. Check first-layer flare before changing **Joint gap** from 0.30 mm.
-3. Print `bee-base-plate.stl`, `bee-top-plate.stl` and `bee-numbers-plate.stl` once each. The bases print PCB face down. The tops print outer face down with the guide steps and teeth pointing upwards. The numbers print face up. For contrasting digits like the preview, switch filament after the first 1.2 mm of the number plate (six layers at 0.20 mm). The STLs have no colour information. Separate left and right files are alternatives to the plates.
+3. Print each of the four default STLs once. The combined top files have two separate bodies on the same bed. Keep both flat. For an alternative three-plate layout, choose **STL → All three print plates** and print `bee-base-plate.stl`, `bee-top-plate.stl` and `bee-numbers-plate.stl` once each. For contrasting digits like the preview, use the separate number plate and switch filament after the first 1.2 mm (six layers at 0.20 mm). The STLs have no colour information.
 4. Lower the right base onto the left. Flip each top front-to-back, leaving left and right unchanged. The teeth should point down and project towards the front. Join the tops vertically and seat them on the bases.
 5. Lay **4 and 3** on the left connector cover and **2 and 1** on the right, with the short screw tabs towards the lids. The left strip includes the rear centre screw. The right pair of base and rail parts carries the front centre screw. The nine rear fasteners clamp the strips through Ø3.5 mm holes. No glue or extra screws are needed.
 6. Start all 14 fasteners loosely and check alignment, clearance and board flatness before tightening. The base and top have Ø3.4 mm through-bores. Allow **29 mm** of printed material at the nine rear screws, including the 1.2 mm strips, and **27.8 mm** at the five front screws. Add PCB, washers and thread engagement when selecting screw length. Use insulated hardware at the two exposed square copper pads unless their electrical function is confirmed. Check fit at the 3 mm PCB corner holes and avoid overtightening.
@@ -27,6 +58,10 @@ Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 C
 
 | Plate | Footprint (mm) | Time | PLA |
 | --- | --- | --- | --- |
+| Left base | 189 × 106.817 | 1 h 45 min | 72 g |
+| Right base | 189 × 106.817 | 1 h 45 min | 73 g |
+| Left rail top and strip | 189 × 155.634 | 1 h 2 min | 36 g |
+| Right rail top and strip | 189 × 155.634 | 1 h 1 min | 35 g |
 | Latch and grip test | 99 × 169.5 | 54 min | 30 g |
 | Joint test | 34 × 78 | 17 min | 5 g |
 | Bases | 189 × 221.634 | 3 h 21 min | 145 g |
@@ -45,14 +80,16 @@ The grip height always follows half the chamber's clear height, including per-ch
 
 Use **All** for linked values or **1–4** to override dimensions per station. **Relink** restores shared values. Use **Joint** for the base seam, **Rear** for electronics clearance, **Section** for the slide channel and **Plate** for each print layout. **Explode** separates parts for inspection. Select **Lift tabs** or move the slider to see release. **Save design** and **Load** use local JSON.
 
-With Python 3.13, Node.js and a virtual environment, run
+### Optional command-line STL verification
+
+For additional mechanical clearance checks, use Python 3.13, Node.js and a virtual environment.
 
 ```sh
 python -m pip install numpy manifold3d==4.0.0 trimesh==5.2.5
 python export_stl.py
 ```
 
-The default directory is `print/fillet`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, grip openings and floors, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
+The default directory is `print/stl`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. Add `--extras` for fit tests and alternative plate layouts. The tests check closed solids, print orientation, grip openings and floors, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits.
 
 ## Assumptions
 

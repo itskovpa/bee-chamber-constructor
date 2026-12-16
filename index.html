@@ -60,6 +60,20 @@ summary small{float:right;font-weight:400}
 .field button:not([hidden]){padding:1px 5px;font-size:11px;display:block;margin-top:3px}
 #derived{margin:4px 0 12px}
 #message:empty,.hidden,.legend label.hidden{display:none}
+#exportPanel{position:fixed;inset:auto 24px auto auto;top:56px;margin:0;padding:18px;width:min(380px,calc(100vw - 16px));max-height:calc(100dvh - 68px);overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);box-shadow:0 10px 32px #19343920}
+#exportPanel .scope{margin:0 0 14px}
+#exportPanel .group{margin-bottom:14px}
+#exportPanel label{font-weight:600;font-size:13px}
+#exportPanel select,#download{width:100%;margin-top:6px;padding:8px}
+#exportInfo{margin:8px 0;color:var(--dim);font-size:13px}
+#exportStatus:not(:empty){margin-top:10px;font-size:13px}
+#exportStatus.error{color:#894212}
+#exportClose{padding:3px 8px;font-size:13px}
+@media(max-width:700px){
+ #exportPanel{right:8px}
+ header .buttons{gap:4px;width:100%}
+ header .buttons button{padding:6px 5px;font-size:13px;flex:auto}
+}
 @media(min-width:940px){
  body{padding:0 24px}
  #viewer{padding-right:22px}
@@ -84,7 +98,18 @@ summary small{float:right;font-weight:400}
 <body>
 <header>
 <div class="row"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 8 13 2l11 6-11 6zM2 8v10l11 6 11-6V8M13 14v10M7.5 5l11 6v10M7.5 11v10M18.5 5l-11 6"/></svg><h1>Bee chamber constructor</h1></div>
-<div class="buttons"><button id="undo" disabled>Undo</button><button id="reset">Reset</button><button id="load">Load</button><input id="file" type="file" accept=".json,application/json" hidden><button class="primary" id="save">Save design</button></div>
+<div class="buttons"><button id="undo" disabled>Undo</button><button id="reset">Reset</button><button id="load">Load</button><input id="file" type="file" accept=".json,application/json" hidden><button id="save">Save design</button><button class="primary" id="export" popovertarget="exportPanel">Export</button></div>
+<section popover id="exportPanel" aria-labelledby="exportTitle">
+ <div class="scope"><h2 id="exportTitle">Export parts</h2><button id="exportClose" popovertarget="exportPanel" popovertargetaction="hide">Close</button></div>
+ <div class="group" role="group" aria-label="File format">
+  <button data-format="stl" aria-pressed="false">STL</button><button data-format="stp" aria-pressed="false">STEP (.stp)</button><button data-format="both" aria-pressed="true">Both</button>
+ </div>
+ <label for="exportSelection">Include</label>
+ <select id="exportSelection" aria-describedby="exportInfo"></select>
+ <p id="exportInfo"></p>
+ <button class="primary" id="download">Download ZIP</button>
+ <p id="exportStatus" role="status"></p>
+</section>
 </header>
 <div id="message" role="status"></div>
 <main>
@@ -98,7 +123,15 @@ summary small{float:right;font-weight:400}
 </div>
 <div class="legend" id="layers"></div>
 <p id="buildNote"></p>
-<div class="row hidden" id="plates"><label for="platePart">Print layout</label><select id="platePart"><option value="base">Bases · PCB face down</option><option value="top">Tops · outer face down</option><option value="numbers">Numbers · face up</option></select></div>
+<div class="row hidden" id="plates"><label for="platePart">Print layout</label><select id="platePart">
+ <optgroup label="Four export files">
+  <option value="base-left">Left base</option><option value="base-right">Right base</option>
+  <option value="top-left">Left rail top + 4, 3 strip</option><option value="top-right">Right rail top + 2, 1 strip</option>
+ </optgroup>
+ <optgroup label="Alternative plates">
+  <option value="base">Bases · PCB face down</option><option value="top">Tops · outer face down</option><option value="numbers">Numbers · face up</option>
+ </optgroup>
+</select></div>
 <div class="row"><button id="release" aria-pressed="false">Lift tabs</button><label for="slide">Slide lids</label><input id="slide" type="range" min="0" max="100" step="1" value="0"><output id="travel">0%</output></div>
 <div class="foot"><span id="gesture">Drag to rotate · Shift-drag to pan</span><span id="size"></span></div>
 <div id="issues" aria-live="polite"></div>
@@ -155,7 +188,7 @@ const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].ma
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
 const fresh=()=>({version:8,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
-let released=false,platePart='base';
+let released=false,platePart='base-left';
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
 const config=i=>({...design.shared,...design.overrides[i]});
 const historyStack=[];
@@ -303,15 +336,23 @@ function rounded(x,y,w,d,r=0){
  }
  return path;
 }
-const circle=(x,y,d)=>rounded(x,y,d,d,d/2);
+// Preserve the analytic curves alongside the sampled display outlines.
+const arcStarts=new WeakMap(),bores=new WeakMap();
+function circle(x,y,d){
+ const path=rounded(x,y,d,d,d/2);
+ bores.set(path,[x,y,d/2]);
+ return path;
+}
 // Quarter circles in plan. Use exact tangent endpoints at straight edges.
 const steps=16;
 function arc(x,y,r,from,to,n=steps){
- return Array.from({length:n+1},(_,i)=>{
+ const points=Array.from({length:n+1},(_,i)=>{
   const t=(from+(to-from)*i/n)*Math.PI/2;
   const unit=v=>Math.abs(v)<1e-12?0:v;
   return [x+r*unit(Math.cos(t)),y+r*unit(Math.sin(t))];
  });
+ arcStarts.set(points[0],n);
+ return points;
 }
 function chamberOpening(x,c){
  const w=c.w/2,d=c.d/2,r=Math.min(c.innerRadius,w-.01,d-.01);
@@ -344,32 +385,46 @@ function numeral(i,x,y,height){
  ];
  return glyphs[chamberNumber(i)-1].map(([u,v])=>[x+u*height/8,y+v*height/8]);
 }
-function geometry(solids=null){
+function geometry(solids=null,scene={mode,focus,exploded,visible}){
+ const {mode,focus,exploded,visible}=scene;
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
  const stations=single?[focus]:ids;
  const split=exploded&&mode==='3D',plate=mode==='Plate',rear=mode==='Rear';
- const hood=canopy(s),{half,depth,stripDepth,both}=footprint(s);
+ const hood=canopy(s),{half,depth,topDepth,stripDepth,both}=footprint(s);
+ const fileSide=plate&&platePart.includes('-')?(platePart.endsWith('left')?-1:1):0;
+ const pairedTop=fileSide&&platePart.startsWith('top');
  const zshift=split?16:0,raise=zshift+(split?30:0);
  let part='board',tab=null,tabRole='arm';
  const centre=i=>(i-1.5)*p;
  const front=s.offset,back=front-s.bd;
  let side=0;
  function face(rings,color,alpha=1){
-  if(plate&&side&&part!==platePart)return;
+  if(plate&&side){
+   if(fileSide){
+    if(side!==fileSide||!(pairedTop?part==='top'||part==='numbers':part==='base'))return;
+   }else if(part!==platePart)return;
+  }
   if(side&&(plate||split)){
    const strip=part==='numbers';
    const width=strip&&side===1?half-2*reach:half;
    const dx=plate?-side*(hood.edge-width/2):side*9;
    const inverted=plate&&part==='top',size=strip?stripDepth:inverted?depth+s.pull:depth;
    const offset=plate?size/2-(strip?4-s.rows/2:s.front+(inverted?s.pull:0)):0;
-   const dy=plate&&both?side*(size+spacing)/2:0;
+   const dy=pairedTop?(strip?topDepth+spacing:-stripDepth-spacing)/2:
+    plate&&!fileSide&&both?side*(size+spacing)/2:0;
    rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,(inverted?-1:1)*(y+offset)+dy,inverted?hood.top-z:plate&&strip?z-hood.top:z]));
   }
   faces.push({rings,color,alpha});
  }
  function prism(outer,z,height,color,holes=[],glass=false){
   if(height<=0)return;
-  if(solids)solids.push({side,part,outer,holes,start:z,length:height,tab:tab?tabRole:null});
+  if(solids){
+   const curves=[outer,...holes].map(path=>({
+    circle:bores.get(path),arcs:path.flatMap((pt,i)=>arcStarts.has(pt)?[[i,arcStarts.get(pt)]]:[])
+   }));
+   solids.push({side,part,outer,holes,curves,start:z,length:height,tab:tab?tabRole:null});
+   return;
+  }
   const loops=[outer,...holes],plane=h=>loops.map(path=>path.map(([x,y])=>[x,y,h]));
   const top=plane(z+height),bottom=plane(z);
   face(top,color,glass?.38:1);
@@ -456,7 +511,7 @@ function geometry(solids=null){
  }
  if(visible.has('Cover')&&!section&&hood.valid){
   for(const sign of [-1,1]){
-   if((plate&&!both&&sign===1)||(single&&sign!==Math.sign(centre(focus))))continue;
+   if((plate&&!fileSide&&!both&&sign===1)||(single&&sign!==Math.sign(centre(focus))))continue;
    side=sign;
    const near=!single||focus===1||focus===2,far=!single||focus===0||focus===3;
    const rearY=back-s.skirt;
@@ -507,7 +562,7 @@ function geometry(solids=null){
  if(rear)return faces;
  for(const i of stations){
   side=i<2?-1:1;
-  if(plate&&!both&&side===1)continue;
+  if(plate&&!fileSide&&!both&&side===1)continue;
   const c=config(i),x=centre(i),l=latch(c);
   const left=x-p/2-(i===0?c.end:0),right=x+p/2+(i===3?c.end:0);
   const a=-c.back,b=c.front,slot=l.slot,ledge=slot-c.lip;
@@ -519,10 +574,12 @@ function geometry(solids=null){
    function halfHoles(at,dir,ys){
     for(const y of ys){
      if(Math.abs(y)+c.bore/2>Math.min(c.back,c.front))continue;
+     const first=path.length;
      for(let j=0;j<=16;j++){
       const t=Math.PI*j/16;
       path.push([at-dir*c.bore/2*Math.sin(t),y-dir*c.bore/2*Math.cos(t)]);
      }
+     arcStarts.set(path[first],16);
     }
    }
    if(i===0||i===2)halfHoles(right,1,[-c.rows/2,c.rows/2]);
@@ -734,12 +791,17 @@ function draw(){
 function update(){
  const {warnings,half,depth}=inspect(),c=config(target),s=design.shared;
  const {both,one,stripDepth}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
- const fitText=both?'Three plates · Bases upright, rail tops upside down and number strips face up.':one?'Print each part separately on the 256 mm bed.':'Reduce frame size to fit the 256 mm bed.';
+ const file=platePart.includes('-'),pairedTop=platePart.startsWith('top-');
+ const layoutDepth=pairedTop?depth+s.pull+spacing+stripDepth:platePart==='numbers'?stripDepth:depth+(platePart==='top'?s.pull:0);
+ const fitText=!one?'Reduce frame size to fit the 256 mm bed.':plate&&!file?
+  (both?'Two parts per plate.':'Left part shown. Both parts together exceed the bed.') :
+  depth+s.pull+spacing+stripDepth>plateSize?'Reduce depth to fit a rail top and strip on the same bed.':
+  'Four STL files · Each rail top prints alongside its number strip.';
  $('#issues').className=warnings.length?'warn':'';
  $('#issues').innerHTML=warnings.length?'<b>Check dimensions</b><ul>'+warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>':fitText;
- $('#size').textContent=plate?(platePart==='numbers'?'Widest ':'Each ')+fmt(half)+' × '+fmt(platePart==='numbers'?stripDepth:depth+(platePart==='top'?s.pull:0))+' mm':'2 bases · 2 tops · 2 number strips';
+ $('#size').textContent=plate?(file?'':platePart==='numbers'?'Widest ':'Each ')+fmt(half)+' × '+fmt(layoutDepth)+' mm':'2 bases · 2 tops · 2 number strips';
  $('#buildNote').textContent=mode==='Joint'?'Lower the right base onto the left to engage the square T keys. Join the two tops the same way, then align the screw holes.':
-  plate?(platePart==='base'?'Bases · Flat PCB contact surfaces down.':platePart==='numbers'?'Number strips · Digits up. Use the rear screws to secure both strips.':'Tops · Outer faces down, rail steps and latch teeth up.')+(both?'':' Left part shown.'):rear?
+  plate?(pairedTop?'Rail top face down, number strip face up. Keep both pieces flat on the bed.':platePart.startsWith('base')?'Bases · Flat PCB contact surfaces down.':platePart==='numbers'?'Number strips · Digits up. Use the rear screws to secure both strips.':'Tops · Outer faces down, rail steps and latch teeth up.'):rear?
   'Rear wall hidden · Roof underside '+fmt(hood.under)+' mm above the PCB. Cable opening '+fmt(s.access)+' mm wide.':
   'Lift the orange tab to slide a lid. Hold it up while closing, then release it in front of the acrylic.';
  $('#readout').innerHTML=mode==='Joint'?'Centre joint · base view<span>Square T keys · '+fmt(s.seam)+' mm gap</span>':plate?'X1 Carbon · Plate layout<span>'+(warnings.length?'Resolve dimension warnings before printing.':fitText)+'</span>':rear?
@@ -852,15 +914,115 @@ $('#relink').onclick=()=>{checkpoint();design.overrides[target]={};sync()};
 $('#undo').onclick=()=>{if(historyStack.length)design=JSON.parse(historyStack.pop());$('#undo').disabled=!historyStack.length;sync()};
 $('#reset').onclick=()=>{
  checkpoint();design=fresh();focus=target=-1;travel=0;exploded=released=false;
- $('#platePart').value=platePart='base';
+ $('#platePart').value=platePart='base-left';
  for(const el of $$('#layers input'))if(!el.checked)el.click();
  view('3D');sync();$('#message').textContent='';
 };
-$('#save').onclick=()=>{
+function downloadFile(name,blob){
  const link=document.createElement('a');
- link.download='bee-chambers.json';
- link.href=URL.createObjectURL(new Blob([JSON.stringify(design,null,2)],{type:'application/json'}));
- link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+ link.download=name;
+ link.href=URL.createObjectURL(blob);
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+$('#save').onclick=()=>downloadFile('bee-chambers.json',new Blob([JSON.stringify(design,null,2)],{type:'application/json'}));
+
+// Exports are complete parts, independent of camera, section, layers and motion.
+const panel=$('#exportPanel'),selection=$('#exportSelection'),statusLine=$('#exportStatus');
+const plateNames={base:'Base',top:'Rail top',numbers:'Number strip'};
+let format='both',worker=null,busy=false;
+function exportMessage(message,error=false){
+ statusLine.classList.toggle('error',error);
+ statusLine.textContent=message;
+}
+function exportOptions(reset=false){
+ const current=selection.value,plates=footprint(design.shared).both;
+ const options=[['parts',format==='both'?'Four files per format':format==='stl'?'Four STL files':'Four STP files']];
+ if(format==='stl'&&plates){
+  options.push(['plates','All three print plates']);
+  for(const [key,name] of Object.entries(plateNames))options.push([key+'-plate',name+' plate']);
+ }
+ if(format==='stp')options.push(['assembly','Assembly · six solids']);
+ if(format==='both')options.push(['kit','Complete kit']);
+ if(format==='stl'&&plates)options.push(['latch-test','Lid and grip test'],['joint-test','Joint test']);
+ for(const [key,name] of [['base','Base'],['top','Rail top + strip']])for(const side of ['left','right'])
+  options.push([key+'-'+side,name+' · '+side+' ('+(side==='left'?'4, 3':'2, 1')+')']);
+ selection.replaceChildren(...options.map(([id,text])=>new Option(text,id)));
+ if(!reset&&options.some(([id])=>id===current))selection.value=current;
+ const pick=selection.value;
+ const zip=format==='both'||['plates','parts'].includes(pick);
+ const info={
+  plates:'Three STL files laid out for the X1 Carbon. Keep the supplied print orientation.',
+  assembly:'One STEP file with all six solids in their assembled positions.',
+  parts:(format==='both'?'Four STL and four STP files.':format==='stl'?'Four STL files in print orientation.':'Four STP files in assembly coordinates.')+' Each rail top shares a file with its number strip.',
+  'joint-test':'Two samples for checking the centre joint.',
+  'latch-test':'One rail and a shallow base for checking the acrylic fit.',
+  kit:'Four files per format, the STEP assembly and design JSON'+(plates?', plus three STL print plates and two fit tests.':'.')
+ };
+ const detail=pick.endsWith('-plate')?'Two parts on one X1 Carbon plate.':
+  format==='both'?'STL in print orientation and STEP in assembly coordinates.':
+  format==='stl'?'Ready for the X1 Carbon in print orientation.':'STEP in assembly coordinates.';
+ $('#exportInfo').textContent=(info[pick]||detail)+' Millimetres. PCB and acrylic lids excluded.';
+ $('#download').textContent=busy?'Cancel export':'Download '+(zip?'ZIP':format==='stp'?'STEP':'STL');
+ for(const b of $$('[data-format]')){
+  b.setAttribute('aria-pressed',b.dataset.format===format);
+  b.disabled=busy;
+ }
+ selection.disabled=busy;
+ if(!busy)exportMessage('');
+}
+for(const b of $$('[data-format]'))b.onclick=()=>{format=b.dataset.format;exportOptions(true)};
+selection.onchange=()=>exportOptions();
+panel.addEventListener('beforetoggle',e=>{
+ if(e.newState!=='open')return;
+ const y=$('#export').getBoundingClientRect().bottom+6;
+ panel.style.top=Math.max(8,Math.min(y,innerHeight-335))+'px';
+ panel.style.maxHeight='calc(100dvh - '+(parseInt(panel.style.top)+8)+'px)';
+ if(!busy){format='both';exportOptions(true)}
+});
+function finishExport(message,error=false){
+ worker?.terminate();worker=null;busy=false;
+ $('#export').textContent='Export';
+ exportOptions();exportMessage(message,error);
+ if(error&&!panel.matches(':popover-open')){panel.showPopover();exportMessage(message,true)}
+}
+async function loadEngine(){
+ if(!window.beeEngine)await new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='export-engine.js';script.onload=resolve;
+  script.onerror=()=>reject(Error('Missing export engine. Open the complete offline constructor or run npm run build in the project folder.'));
+  document.head.append(script);
+ });
+ const raw=atob(window.beeEngine),bytes=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+ const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+ return new Blob([await new Response(stream).arrayBuffer()],{type:'text/javascript'});
+}
+let request=0;
+$('#download').onclick=async()=>{
+ const id=++request;
+ if(busy){finishExport('Export cancelled.');return}
+ const {warnings}=inspect();
+ if(warnings.length){exportMessage('Check dimensions before exporting. '+warnings[0],true);return}
+ try{
+  const solids=[];
+  geometry(solids,{mode:'3D',focus:-1,exploded:false,visible:new Set(['Frame','Cover','Rails','Tabs'])});
+  const job={format,pick:selection.value,solids,design:structuredClone(design),spacing,plateSize,...footprint(design.shared)};
+  busy=true;exportOptions();$('#export').textContent='Exporting…';
+  exportMessage('Loading the local CAD engine…');
+  const engine=await loadEngine();
+  if(request!==id)return;
+  const url=URL.createObjectURL(engine);
+  try{worker=new Worker(url)}finally{URL.revokeObjectURL(url)}
+  worker.onmessage=({data})=>{
+   if(request!==id)return;
+   if(data.progress){exportMessage(data.progress);return}
+   if(data.error){finishExport(data.error,true);return}
+   downloadFile(data.name,data.blob);
+   finishExport('Download started for '+data.name);
+  };
+  worker.onerror=e=>finishExport(e.message||'The CAD engine stopped. Try exporting one part.',true);
+  worker.postMessage(job);
+ }catch(e){if(request===id)finishExport(e.message,true)}
 };
 $('#load').onclick=()=>$('#file').click();
 $('#file').onchange=async e=>{

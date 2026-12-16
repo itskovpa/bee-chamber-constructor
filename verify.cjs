@@ -161,6 +161,15 @@ const path=require('node:path');
   assert.match(await page.innerText('#issues'),/roof is too low/);
   await page.click('#reset');
   await page.click('[data-view=Plate]');
+  assert.equal(await page.inputValue('#platePart'),'base-left');
+  for(const name of ['top-left','top-right']){
+   await page.selectOption('#platePart',name);
+   assert.deepEqual(await value(`(()=>{
+    const pts=geometry().filter(f=>f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
+    return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
+   })()`),[['-94.5','94.5'],['-77.817','77.817'],['0','5.8']]);
+  }
+  await page.selectOption('#platePart','base');
   const bounds=await value(`(()=>{
    const pts=geometry().filter(f=>f.color!=='#547176'&&f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
    return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))]);
@@ -183,7 +192,7 @@ const path=require('node:path');
    return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
   })()`),[['-94.5','94.5'],['-39.317','39.317'],['0','2']]);
   await value('design.shared.bd=130;update()');
-  assert.match(await page.innerText('#issues'),/separately/);
+  assert.match(await page.innerText('#issues'),/exceed the bed/);
   await value('design.shared.pitch=130;update()');
   assert.match(await page.innerText('#issues'),/exceeds/);
   await page.click('#reset');

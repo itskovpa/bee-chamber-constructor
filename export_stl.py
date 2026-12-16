@@ -227,7 +227,8 @@ def verify(mesh, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('design', nargs='?', type=Path)
-    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'fillet')
+    parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'stl')
+    parser.add_argument('--extras', action='store_true', help='Also write plate layouts and fit tests')
     args = parser.parse_args()
     job = profiles(args.design)
     halves = [make_half(job, side) for side in (-1, 1)]
@@ -240,16 +241,17 @@ def main():
     s = job['stations'][0]
     files = {}
 
-    def add(label, objects):
+    def add(label, objects, save=True):
         mesh = trimesh.util.concatenate(objects)
         if max(mesh.extents) > job['plateSize']:
             raise ValueError(f'{label} exceeds bed dimensions')
         data = mesh.export(file_type='stl')
         loaded = trimesh.load_mesh(io.BytesIO(data), file_type='stl')
         verify(loaded, len(objects))
-        files[label] = data
-        print(label, loaded.extents.round(3), len(loaded.faces), 'triangles,',
-              component_count(loaded), 'closed bodies;', round(loaded.volume, 2), 'mm^3')
+        if save:
+            files[label] = data
+            print(label, loaded.extents.round(3), len(loaded.faces), 'triangles,',
+                  component_count(loaded), 'closed bodies;', round(loaded.volume, 2), 'mm^3')
         return loaded
 
     def pair(label, a, b, axis=1):
@@ -257,12 +259,13 @@ def main():
         delta = [0, 0, 0]
         delta[axis] = b.extents[axis]+job['spacing']
         a.apply_translation(delta)
-        if label == 'numbers-plate':
+        if axis == 1:
             b = b.copy()
             b.apply_translation(((a.extents[0]-b.extents[0])/2, 0, 0))
-        if a.bounds[1, axis] <= job['plateSize']:
+        if label in ('top-left', 'top-right') or a.bounds[1, axis] <= job['plateSize']:
             add(label, [a, b])
 
+    layouts = {}
     for kind, bodies in [('base', bases), ('top', tops), ('numbers', strips)]:
         meshes = []
         for body, side in zip(bodies, ['left', 'right']):
@@ -274,7 +277,8 @@ def main():
             if not np.allclose(mesh.extents[:2], [width, depth], atol=1e-4):
                 raise ValueError(f'{kind} footprint differs from the constructor')
             meshes.append(mesh)
-            loaded = add(f'{kind}-{side}', [mesh])
+            loaded = add(f'{kind}-{side}', [mesh], save=kind == 'base')
+            layouts[kind, side] = mesh
             # Return the serialized print to assembly space by rotating the
             # top about X. Translation alone must then align all vertices.
             actual = loaded.vertices.copy()
@@ -285,9 +289,21 @@ def main():
             for point in actual:
                 if not np.any(np.max(np.abs(expected-point), axis=1) < 5e-5):
                     raise ValueError(f'Print rotation does not restore {kind}-{side}')
-        if job['both']:
+        if args.extras and job['both']:
             pair(f'{kind}-plate', *meshes)
 
+    for side in ['left', 'right']:
+        pair(f'top-{side}', layouts['top', side], layouts['numbers', side])
+
+    if args.extras:
+        fit_tests(job, bases, tops, pair)
+    args.out.mkdir(exist_ok=True, parents=True)
+    for label, data in files.items():
+        (args.out / f'bee-{label}.stl').write_bytes(data)
+
+
+def fit_tests(job, bases, tops, pair):
+    s = job['stations'][0]
     strip = Manifold.cube((18, s['back']+s['front'], 4)).translate((-9, -s['back'], 0))
     pair('joint-test', *(printable(body ^ strip) for body in bases), axis=0)
 
@@ -301,9 +317,6 @@ def main():
     trial = printable(bases[0] ^ crop(s['h']-trial_h, trial_h))
     rail = printable(tops[0] ^ crop(0, job['hood']['top']+1), True)
     pair('latch-test', trial, rail)
-    args.out.mkdir(exist_ok=True, parents=True)
-    for label, data in files.items():
-        (args.out / f'bee-{label}.stl').write_bytes(data)
 
 
 if __name__ == '__main__':

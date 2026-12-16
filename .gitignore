@@ -3,4 +3,5 @@ __pycache__/
 node_modules/
 *.log
 /print/
+/export-engine.js
 /result.json
