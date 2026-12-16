@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
+    "test:feeders": "node verify-feeders.cjs",
     "test": "node verify.cjs && node verify-export.cjs"
   },
   "dependencies": {

@@ -156,7 +156,7 @@ summary small{float:right;font-weight:400}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmt=n=>String(+n.toFixed(3)), clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 // Keep saved overrides in physical left-to-right order.
-const mountsKit=globalThis.mountKit,integrated=globalThis.integral;
+const mountsKit=globalThis.mountKit,integrated=globalThis.integral,feeders=globalThis.beeFeeders;
 const ids=[0,1,2,3], chamberNumber=i=>4-i;
 // key, label, default, minimum, maximum, slider increment
 const groups=[
@@ -205,6 +205,8 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
+ // A review revision cannot be manufactured with an older frame's export engine.
+ if(!feeders&&obj?.shared?.tubeDia!==undefined)throw Error('Open this revision in Bee-feeders.html.');
  if(![1,2,3,4,5,6,7,8,9].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
  if(obj.version<5)result.shared.innerRadius=0;
@@ -226,6 +228,7 @@ function validate(obj){
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(feeders?.keys.has(k)&&!Object.hasOwn(source,k))continue;
    if(['pinPlay','clipPlay','barb','foot'].includes(k)&&!Object.hasOwn(source,k))continue;
    if(obj.version<7&&['gripRadius','corner'].includes(k))continue;
    if(obj.version<6&&['digit','relief'].includes(k))continue;
@@ -281,6 +284,7 @@ function inspect(){
  const s=design.shared,warnings=[];
  const hood=canopy(s),{half,depth,one}=footprint(s);
  integrated?.validate(s,warnings);
+ feeders?.validate(s,warnings);
  if(mountsKit&&(s.hole<3||s.bore<3.2||s.bore>3.6))
   warnings.push('Use PCB holes of at least 3 mm and frame bores of 3.2 to 3.6 mm with these pins.');
  if(!one)warnings.push('A part exceeds the 256 mm X1 Carbon bed.');
@@ -309,9 +313,9 @@ function inspect(){
   warnings.push('The centre bores need more material around the joint.');
  if(s.bw<4*s.pitch+s.hole || Math.min(s.offset,s.bd-s.offset)<(s.rows+s.hole)/2)
   warnings.push('Mount holes extend past the PCB. Check pitch, row span and board size.');
- if(s.end<s.bore/2 || Math.min(s.front,s.back)<(s.rows+s.bore)/2)
+ if(!feeders&&(s.end<s.bore/2 || Math.min(s.front,s.back)<(s.rows+s.bore)/2))
   warnings.push('A frame edge cuts through the screw bores.');
- if(s.bore<s.hole)warnings.push('The frame bore is smaller than the PCB mounting hole.');
+ if(!feeders&&s.bore<s.hole)warnings.push('The frame bore is smaller than the PCB mounting hole.');
  if(s.rows<=s.bore||s.span<=s.port)warnings.push('Adjacent holes overlap.');
  for(const i of ids){
   const c=config(i),msg=[],l=latch(c);
@@ -412,6 +416,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  let part='board',tab=null,tabRole='arm';
  const centre=i=>(i-1.5)*p;
  const front=s.offset,back=front-s.bd;
+ const foodX=(i,sign)=>feeders?feeders.port(s,i,sign):centre(i)+sign*s.span/2;
  let side=0;
  function face(rings,color,alpha=1,pcb=0){
   if(plate&&side){
@@ -486,6 +491,10 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  const mounts=[];
  for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y,s.hole]);
  for(const sign of [-1,1])mounts.push(...rearMounts(s,sign));
+ if(feeders&&!solids&&!plate&&mode!=='PCB'&&mode!=='Joint'&&!rear){
+  feeders.render({s,mode,focus,visible,split,lo,hi,mounts,faces,prism,face});
+  if(mode==='Feeder')return faces;
+ }
  if(integrated&&!['PCB','Joint','Section'].includes(mode)){
   integrated.render({s,mode,focus,visible,prism,block,raise,solids,setSide:(sign,kind)=>{side=sign;part=kind}});
   if(mode==='Clip')return faces;
@@ -499,7 +508,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
   if(section){
    let a=lo;
    for(const i of stations)for(const sign of [-1,1]){
-    const x=centre(i)+sign*s.span/2;
+    const x=foodX(i,sign);
     block((a+x-s.port/2)/2,-.25,-s.bt,x-s.port/2-a,.5,s.bt,materials.Board);
     a=x+s.port/2;
    }
@@ -507,7 +516,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
   }else{
    const holes=mounts.filter(([x,y])=>x>=lo&&x<=hi&&y>=back&&y<=front).map(([x,y,d])=>circle(x,y,d));
    for(const i of stations)for(const sign of [-1,1]){
-    const x=centre(i)+sign*s.span/2;
+    const x=foodX(i,sign);
     holes.push(circle(x,0,s.port));
    }
    prism(rounded(edge,(front+back)/2,bw,s.bd),-s.bt,s.bt,materials.Board,holes,false,true);
@@ -524,7 +533,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
    const end=far?hood.edge:p;
    const edgeX=near?reach+sign*s.seam/2:sign*p;
    const padH=hood.under;
-   const holes=far?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore)):[];
+   const holes=far&&!feeders?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore)):[];
    // Use one rear profile for the pad and cover so their fillets line up.
    function rearOutline(inner){
     const lo=Math.min(inner,sign*end),hi=Math.max(inner,sign*end);
@@ -571,9 +580,9 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
   function frameLayer(kind,start,h,color,grip=null){
    const path=[i===2?seam[0]:[left,a],i===1?seam[0]:[right,a]];
    const holes=[];
-   const drill=!integrated||kind==='base';
-  function halfHoles(at,dir,ys){
-   if(!drill)return;
+   const drill=!feeders&&(!integrated||kind==='base');
+   function halfHoles(at,dir,ys){
+    if(!drill)return;
     for(const y of ys){
      if(Math.abs(y)+c.bore/2>Math.min(c.back,c.front))continue;
      const first=path.length;
@@ -810,7 +819,7 @@ function draw(){
 function update(){
  const {warnings,half,depth}=inspect(),c=config(target),s=design.shared;
  const {both,one}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
- const pcb=mode==='PCB',rotate=pcb||mode==='3D'||mode==='Mount'||mode==='Clip';
+ const pcb=mode==='PCB',rotate=pcb||feeders?.orbit(mode)||mode==='3D'||mode==='Mount'||mode==='Clip';
  const file=platePart.includes('-');
  const layoutDepth=depth+(platePart.startsWith('top')?s.pull:0);
  const fitText=!one?'Reduce frame size to fit the 256 mm bed.':plate&&!file?
@@ -849,6 +858,7 @@ function update(){
  $('#explode').setAttribute('aria-pressed',exploded);
  mountsKit?.updateView(warnings);
  integrated?.header(warnings);
+ feeders?.header(warnings);
  for(const b of $$('#views button'))b.setAttribute('aria-pressed',b.dataset.view===mode);
  redraw();
 }
@@ -942,6 +952,7 @@ function view(next){
  roll=0;
  yaw=mode==='3D'?-.25:mode==='Rear'?Math.PI:0;
  tilt=mode==='3D'?1:['Top','PCB','Plate','Joint'].includes(mode)?Math.PI/2:0;
+ feeders?.view(mode);
  if(mode==='Clip'){tilt=.12;yaw=-.14}
  if(mode==='Mount'){tilt=.42;yaw=.63}
  fit();sync();
@@ -955,9 +966,10 @@ $('#undo').onclick=()=>{if(historyStack.length)design=JSON.parse(historyStack.po
 $('#reset').onclick=()=>{
  checkpoint();design=fresh();focus=target=-1;travel=0;exploded=released=false;
  $('#platePart').value=platePart='base-left';
+ feeders?.reset();
  for(const el of $$('#pcbLayers input'))if(!el.checked)el.click();
  for(const el of $$('#layers input'))if(!el.checked)el.click();
- view('3D');sync();$('#message').textContent='';
+ view(feeders?'Under':'3D');sync();$('#message').textContent='';
 };
 function downloadFile(name,blob){
  const link=document.createElement('a');
@@ -965,7 +977,7 @@ function downloadFile(name,blob){
  link.href=URL.createObjectURL(blob);
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
-$('#save').onclick=()=>downloadFile('bee-chambers.json',new Blob([JSON.stringify(design,null,2)],{type:'application/json'}));
+$('#save').onclick=()=>downloadFile(feeders?'bee-feeders.json':'bee-chambers.json',new Blob([JSON.stringify(design,null,2)],{type:'application/json'}));
 
 // Exports are complete parts, independent of camera, section, layers and motion.
 const panel=$('#exportPanel'),selection=$('#exportSelection'),statusLine=$('#exportStatus');
@@ -1093,11 +1105,11 @@ $('#file').onchange=async e=>{
  try{
   if(file.size>50000)throw Error();
   const next=validate(JSON.parse(await file.text()));
-  checkpoint();design=next;travel=0;released=false;focus=target=-1;fit();sync();$('#message').textContent='';
+  checkpoint();design=next;feeders?.reset();travel=0;released=false;focus=target=-1;fit();sync();$('#message').textContent='';
  }catch{$('#message').textContent='Could not load this design. Choose a valid JSON file saved by this constructor.'}
  e.target.value='';
 };
-mountsKit?.setup();integrated?.setup();
+mountsKit?.setup();integrated?.setup();feeders?.setup();
 for(const b of $$('#views button'))b.onclick=()=>view(b.dataset.view);
 $('#explode').onclick=()=>{if(mode!=='3D')view('3D');exploded=!exploded;fit();update()};
 $('#fit').onclick=fit;
@@ -1107,11 +1119,11 @@ $('#minus').onclick=()=>magnify(.8);
 $('#plus').onclick=()=>magnify(1.25);
 let drag=null;
 function orbit(dx,dy,dr=0){
- if(!['3D','PCB','Mount','Clip'].includes(mode))mode='3D';
+ if(!feeders?.orbit(mode)&&!['3D','PCB','Mount','Clip'].includes(mode))mode='3D';
  yaw+=dx*.009;tilt+=dy*.009;roll+=dr*.009;update();
 }
 canvas.onpointerdown=e=>{
- drag={x:e.clientX,y:e.clientY,roll:e.altKey,pan:e.shiftKey||e.button===1||!['3D','PCB','Mount','Clip'].includes(mode)};
+ drag={x:e.clientX,y:e.clientY,roll:e.altKey,pan:e.shiftKey||e.button===1||(!feeders?.orbit(mode)&&!['3D','PCB','Mount','Clip'].includes(mode))};
  canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove=e=>{
@@ -1126,7 +1138,7 @@ canvas.onkeydown=e=>{
 };
 canvas.addEventListener('wheel',e=>{if(e.ctrlKey||e.shiftKey){e.preventDefault();magnify(e.deltaY>0?.9:1.1)}},{passive:false});
 canvas.ondblclick=()=>{fit();view(mode)};
-buildFields();sync();
+buildFields();feeders?.ready();sync();
 new ResizeObserver(redraw).observe(canvas);
 </script>
 </body>

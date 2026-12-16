@@ -2,6 +2,17 @@
 
 Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge browser. It contains the CAD engine and works offline. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. The animation exaggerates vertical dimensions for clarity.
 
+## Bottom cover and feeder review
+
+Open `print/Bee-feeders.html` after building. This separate offline study opens from below. Drag to rotate and use **Explode** to check how the parts stack. Choose a feeder, open **One feeder**, then use **Turn 90°** and **Lower** to see how its two lugs pass through the slots. **Cutaway** toggles the front of the socket. **Section** cuts through the row of food holes.
+
+- Two interlocking panels cover the PCB underside. Each has a nominal footprint of 189 × 106.817 mm within the 256 mm X1 Carbon bed. Fourteen shallow locators register the PCB. Eleven broad edge clamps hook over catches below the panels. The lower jaws need to flex clear of the catches during removal.
+- Eight Ø34 mm inserts follow the drill positions on LongTermBoard2. Two stops limit the locking turn. Each insert holds a 1.5 mL tube mouth up beneath a Ø3 mm port. The attached cap folds through a 14 mm pocket. The starting dimensions assume a Ø10.8 × 39 mm tube, Ø12.6 × 1.2 mm rim, Ø11.4 mm bore, Ø12.6 × 2.4 mm cap and 0.5 mm gap to the board.
+- The 48 mm stand leaves 8.5 mm beneath the seated tips. Lift the assembly to withdraw a holder. The stand height, cover, clamps, inserts and tube dimensions are shared settings. Chamber dimensions can still be overridden individually.
+- **Save revision** downloads the dimensions and chamber overrides as JSON. Rename each file to keep versions and use **Load** in the feeder study to reopen it. The view and insertion states reset independently of the dimensions. Run `npm run test:feeders` after building for the offline viewer checks.
+
+This edition has no fabrication export. Measure the actual tube, cap and hinge before finalising the fit. Board clearance, clamp force and quarter-turn retention still need physical checks.
+
 ## Four-piece integral clip edition
 
 Open `print/Bee-integrated.html` for the version with 14 integral hooks and four feet on the rail tops. This version uses its own matching bases. Read the [assembly and print guide](INTEGRAL.md) and try the **Clip fit test** in PETG first. This prototype allows supports at the hook shoulders. The **Clip** view shows a section. **Flip** reveals the installed hooks below the PCB.

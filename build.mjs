@@ -35,4 +35,15 @@ await writeFile('print/Bee-screw-free.html',variant.replace('</body>',()=>footer
 const integral=await readFile('integral.js','utf8');
 const clipEdition=html.replace('<script>',()=>'<script>'+integral+'</script>\n<script>');
 await writeFile('print/Bee-integrated.html',clipEdition.replace('</body>',()=>footer));
+const feederUI=await readFile('feeders.js','utf8');
+const feederStyle=await readFile('feeders.css','utf8');
+// This review model deliberately ships without an export engine. Retain
+// the constructor's shared dimension controls, JSON and board artwork.
+const review=html.replace(/<button class="primary" id="export"[^>]*>Export<\/button>/,'')
+  .replace(/<section popover id="exportPanel"[\s\S]*?<\/section>/,'')
+  .replace(/\/\/ Exports are complete parts[\s\S]*?(?=\$\('#load'\).onclick)/,'')
+  .replace('</style>',()=>feederStyle+'\n</style>')
+  .replace('<script>',()=>'<script>'+feederUI+'</script>\n<script>');
+if(review.includes('id="exportPanel"')||review.includes('function loadEngine('))throw Error('Remove CAD exports from review mode');
+await writeFile('print/Bee-feeders.html',review);
 console.log('Offline constructor built. Compressed engine size '+(packed.length/1048576).toFixed(1)+' MiB.');
