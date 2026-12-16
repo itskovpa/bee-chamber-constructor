@@ -61,12 +61,12 @@ Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 C
 | Left base | 189 × 106.817 | 1 h 45 min | 72 g |
 | Right base | 189 × 106.817 | 1 h 45 min | 73 g |
 | Left rail top and strip | 189 × 155.634 | 1 h 2 min | 36 g |
-| Right rail top and strip | 189 × 155.634 | 1 h 1 min | 35 g |
+| Right rail top and strip | 189 × 155.634 | 1 h | 35 g |
 | Latch and grip test | 99 × 169.5 | 54 min | 30 g |
 | Joint test | 34 × 78 | 17 min | 5 g |
 | Bases | 189 × 221.634 | 3 h 21 min | 145 g |
 | Tops | 189 × 232.634 | 1 h 33 min | 54 g |
-| Number strips | 189 × 78.634 | 30 min | 17 g |
+| Number strips | 189 × 78.634 | 30 min | 16 g |
 
 ## Edit and export
 
@@ -74,7 +74,7 @@ The grip height always follows half the chamber's clear height, including per-ch
 
 **Frame halves → Outer radius** adjusts the four outside corners together. The bottom fillets face upward when printed, and the outer fillets run vertically. The slide channels, tooth contact faces and joint geometry are unchanged.
 
-**Number strips** sets the shared strip thickness, digit height and relief. The default digits are 14 mm tall and stand 0.8 mm above the strips. Saved overrides keep their physical positions, so an older override for the leftmost chamber now appears under 4.
+**Number strips → Raised by** defaults to 0.2 mm, one layer at the 0.20 mm print setting. The 14 mm tall digits bring the total strip thickness to 1.4 mm. Loading a saved design preserves its stored relief. Saved chamber overrides keep their physical positions, so an older override for the leftmost chamber now appears under 4.
 
 **Chamber → Inner radius** rounds the four vertical corners inside each chamber. The default radius is 4 mm. Set any radius to zero for square corners. Saved bevel dimensions load as radii in millimetres. Check the preview before reprinting an older design.
 

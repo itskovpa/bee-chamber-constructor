@@ -52,12 +52,15 @@ const path=require('node:path');
      throw Error('digit order');
     if(Math.abs((Math.min(...xs)+Math.max(...xs))/2-(i-1.5)*90)>.3||
        Math.min(...ys)>-58||Math.max(...ys)>-44||Math.max(...ys)-Math.min(...ys)!==14||
-       Math.abs(d.start-29)>1e-6||d.length!==.8)throw Error('raised number position');
+       Math.abs(d.start-29)>1e-6||d.length!==.2)throw Error('raised number position');
    }
    const old=fresh();old.version=5;old.overrides[3].h=26;
    for(const k of ['digit','strip','relief'])delete old.shared[k];
    const saved=validate(old);
-   if(saved.overrides[3].h!==26||saved.shared.relief!==.8)throw Error('old settings');
+   if(saved.overrides[3].h!==26||saved.shared.relief!==.2)throw Error('old settings');
+   const custom=fresh();custom.shared.relief=.8;
+   if(validate(custom).shared.relief!==.8)throw Error('saved embossing changed');
+   if(validate(fresh()).shared.relief!==.2)throw Error('default embossing rejected');
   })()`);
   // Check circular profiles by distance from their centres, including the
   // spherical blend at the back and the flared front of each finger grip.
@@ -190,7 +193,7 @@ const path=require('node:path');
   assert.deepEqual(await value(`(()=>{
    const pts=geometry().filter(f=>f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
    return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
-  })()`),[['-94.5','94.5'],['-39.317','39.317'],['0','2']]);
+  })()`),[['-94.5','94.5'],['-39.317','39.317'],['0','1.4']]);
   await value('design.shared.bd=130;update()');
   assert.match(await page.innerText('#issues'),/exceed the bed/);
   await value('design.shared.pitch=130;update()');

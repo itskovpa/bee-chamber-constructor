@@ -76,7 +76,7 @@ function checkStep(data,count=1){
   assert.equal(Object.keys(plates).length,3);
   assert.deepEqual(bounds(plates['bee-base-plate.stl']),[189,221.634,25.8]);
   assert.deepEqual(bounds(plates['bee-top-plate.stl']),[189,232.634,5.8]);
-  assert.deepEqual(bounds(plates['bee-numbers-plate.stl']),[189,78.634,2]);
+  assert.deepEqual(bounds(plates['bee-numbers-plate.stl']),[189,78.634,1.4]);
   await select('joint-test');
   assert.deepEqual(bounds(await download('bee-joint-test.stl')),[34,78,4]);
   await page.keyboard.press('Escape');
