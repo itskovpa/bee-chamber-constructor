@@ -13,7 +13,7 @@ globalThis.beeFeeders=(()=>{
    ['twistGap','Turn clearance',.3,.15,.65,.05],['lugW','Lug width',5,3,7,.2]]],
   ['Bottom cover',[
    ['stand','Stand height',48,38,95,1],['tray','Panel thickness',3.2,2,6,.2],
-   ['cavity','PCB clearance',4,2,8,.2],['runner','Foot width',5,3,8,.5],
+   ['cavity','PCB clearance',4,2,8,.2],['runner','Leg thickness',5,3,8,.5],
    ['jaw','Clamp width',9,6,14,.5],['wallT','Clamp thickness',3,2,5,.2]]]
  ];
  const keys=new Set(shared.flatMap(g=>g[1].map(f=>f[0])));
@@ -28,10 +28,25 @@ globalThis.beeFeeders=(()=>{
   const upper=-s.bt-s.cavity,lower=upper-s.tray,lip=-s.bt-s.mouth;
   const radius=s.disc/2,neck=radius-3.1,slot=neck+s.twistGap;
   const capY=s.tubeDia/2+1.6+s.capT/2;
-  return {upper,lower,lip,radius,neck,slot,capY,floor:-s.bt-s.stand};
+  const rise=Math.min(2.6,s.tray-.4)+s.twistGap;
+  const start=upper+s.twistGap-rise;
+  // Ease in and out of the taper. Limit radial growth to 0.85 mm per mm
+  // of height even on thinner custom panels. No horizontal lug underside.
+  const blend=.12,span=Math.min(2.13,.85*rise*(1-blend));
+  function flare(z){
+   const u=clamp((z-start)/rise,0,1);
+   const v=u<blend?u*u/(2*blend):u>1-blend?1-blend-(1-u)**2/(2*blend):u-blend/2;
+   return span*v/(1-blend);
+  }
+  return {upper,lower,lip,radius,neck,slot,capY,floor:-s.bt-s.stand,start,span,flare};
  }
  function validate(s,w){
-  const {upper,lip,radius,neck,capY}=sizes(s);
+  const {upper,lip,radius,neck,capY,span}=sizes(s);
+  if(span-s.twistGap<1.2)w.push('Thicken the panel or reduce turn clearance for 1.2 mm of lug engagement.');
+  if(s.wallT<2.4)w.push('Use at least 2.4 mm for the clamp spine and jaws.');
+  if(s.end+1.1<(s.jaw+.6)/2+1.2)w.push('Extend the end margin around the corner clamp recesses.');
+  if((s.jaw+.6)/2>reach+1-s.seam/2)w.push('Narrow the centre clamp to clear the T joint.');
+  if(s.tray<2.4)w.push('Leave 1.2 mm of solid panel over each recessed catch.');
   if(s.socket-s.tubeDia<.35)w.push('Leave at least 0.35 mm diametral clearance around the tube.');
   if(s.rim-s.socket<.8)w.push('The rim needs at least 0.4 mm of support on each side.');
   if(s.tubeDia/2+1.6-1.1<Math.sqrt((s.socket/2)**2-(s.socket*.235)**2)+.18)
@@ -46,10 +61,10 @@ globalThis.beeFeeders=(()=>{
   if(s.front<s.offset+2||s.skirt<1.7)
    w.push('Leave at least 2 mm in front of the PCB and a 1.7 mm rear wall.');
   if(s.cavity<2.6)w.push('Increase PCB clearance around the X9 solder tails.');
-  if(s.jaw/2+1>Math.min(...ids.map(i=>s.pitch/2-latch(config(i)).slot)))
+  if(s.jaw/2+2.1>Math.min(...ids.map(i=>s.pitch/2-latch(config(i)).slot)))
     w.push('Narrow the front clamps to clear the lids.');
-  if(Math.min(...ids.flatMap(i=>[-1,1].map(d=>hoodEdge(s)-Math.abs(port(s,i,d)))))<radius+s.runner+3)
-    w.push('The outside inserts overlap the feet.');
+  if(Math.min(...ids.flatMap(i=>[-1,1].map(d=>hoodEdge(s)-Math.abs(port(s,i,d)))))<radius+3)
+    w.push('Move the outside inserts away from the panel edges.');
   if(s.offset<radius+3||s.bd-s.offset<radius+3||s.pitch/2-s.span/2<radius+4.5)
     w.push('Check the panel and centre seam around the tube sockets.');
  }
@@ -58,10 +73,11 @@ globalThis.beeFeeders=(()=>{
   return Array.from({length:n+(b-a<tau?1:0)},(_,i)=>[x+r*Math.cos(a+(b-a)*i/n),y+r*Math.sin(a+(b-a)*i/n)]);
  }
  // Two entry slots in the socket clear the rotated locking lugs.
- function keyway(x,r,width){
-  const half=width/2,angle=Math.acos(half/r),v=r+2.35;
-  return [...circlePath(x,0,r,26,-angle,angle),[x+half,v],[x-half,v],
-   ...circlePath(x,0,r,26,Math.PI-angle,Math.PI+angle),[x-half,-v],[x+half,-v]];
+ function keyway(x,r,width,v){
+  const half=width/2,angle=Math.acos(half/r),end=Math.acos(half/v);
+  // A circular end follows the moving lug and stays inside the grip rim.
+  return [...circlePath(x,0,r,26,-angle,angle),...circlePath(x,0,v,8,end,Math.PI-end),
+   ...circlePath(x,0,r,26,Math.PI-angle,Math.PI+angle),...circlePath(x,0,v,8,Math.PI+end,tau-end)];
  }
  function passage(s,capY){
   const r=s.socket/2,w=s.capSlot/2,y=capY+s.capT/2+.5;
@@ -71,13 +87,25 @@ globalThis.beeFeeders=(()=>{
     [w,start],[w,y],[-w,y],[-w,start],[-stem,start]];
  }
  function render({s,mode,focus,visible,split,lo,hi,mounts,faces,prism,face}){
-  const detail=mode==='Feeder',cut=detail&&sectioned;
-  const {upper,lower,lip,radius,neck,slot,capY,floor}=sizes(s);
+  const detail=mode==='Feeder',cut=detail&&sectioned,plate=mode==='Plate';
+  const small=plate&&platePart==='small';
+  const {upper,lower,lip,radius,neck,slot,capY,floor,start:ramp,span,flare}=sizes(s);
+  const lipEnd=upper+s.twistGap,slotEnd=slot+span+.05;
+  const keyWidth=s.lugW+2*s.twistGap;
+  const {half,depth}=footprint(s);
+  const pitch=s.disc+5,clipPitch=s.wallT+12;
+  const h=canopy(s).top,t=s.wallT;
+  const smallDepth=plateSizeFor(s)[1];
   const edge=hoodEdge(s),rear=s.offset-s.bd-s.skirt;
+  const clips=[...[-2,-1,0,1,2].map(n=>[n*s.pitch,1,Math.abs(n)===2]),
+   ...[-1,1].flatMap(d=>[2*s.pitch,s.pitch,s.access/2+s.jaw/2+3].map((x,i)=>[d*x,-1,i===0]))]
+   .map(([x,dir,leg])=>({
+    x:leg?x-Math.sign(x)*1.1:x===0?1:x,dir,leg,y:dir===1?s.front:rear
+   }));
   const dy=split?-27:0,dx=split?9:0;
   const positions=xs.map((_,j)=>port(s,Math.floor(j/2),j%2?1:-1));
   const shown=j=>focus<0||Math.floor(j/2)===focus;
-  const included=sign=>cover==='both'||cover===(sign<0?'left':'right');
+  const included=sign=>plate||cover==='both'||cover===(sign<0?'left':'right');
   const shade=colors.Tray;
   // Rigid group transforms preserve the shared vertices used by side faces.
   function move(start,offset,y,z,theta=0){
@@ -91,10 +119,48 @@ globalThis.beeFeeders=(()=>{
   }
   function round(x,y,r,z,t,col,holes=[]){prism(circlePath(x,y,r),z,t,col,holes)}
   function box(x,y,z,w,d,h,col,r=0){if(w>0&&d>0)prism(rounded(x,y,w,d,r),z,h,col)}
+  // Loft matching rings in short bands. Subdivide where the radius changes
+  // so both the lugs and their seats use the same curved bearing surface.
+  function loft(path,levels,col,inward=false){
+   let a;
+   for(const z of levels){
+    const b=path(z).map(([x,y])=>[x,y,z]);
+    if(a)for(let i=0;i<b.length;i++){
+     const j=(i+1)%b.length,dx=b[j][0]-b[i][0],dy=b[j][1]-b[i][1];
+     const f=(inward?-1:1)*(.46*dy+.89*dx)/(Math.hypot(dx,dy)||1);
+     const shade=tint(col,.84-.15*f);
+     face([[a[i],a[j],b[j]]],shade);
+     face([[a[i],b[j],b[i]]],shade);
+    }
+    a=b;
+   }
+  }
+  const bands=end=>Array.from({length:9},(_,i)=>ramp+(end-ramp)*i/8);
+  const socket=(x,z)=>keyway(x,slot+flare(z),keyWidth,slotEnd);
+  function panel(path,centres,pockets=[],slice=false){
+   function opening(z){
+    // Start at the left tangent and wrap around the rear keyway.
+    const ring=socket(0,z),i=ring.findIndex(([x,y])=>x>0&&Math.abs(y)<1e-8);
+    return ring.slice(ring.length/2+i).concat(ring.slice(0,i+1));
+   }
+   const at=(path,z)=>path.map(([x,y])=>[x,y,z]);
+   const outline=z=>slice?[...path.slice(0,3),...opening(z).reverse(),path.at(-1)]:path;
+   const surface=z=>[at(outline(z),z),...(slice?[]:centres.map(x=>at(socket(x,z),z)))];
+   face(surface(upper),shade);
+   face([...surface(lower),...pockets.map(p=>at(p,lower))],shade);
+   // Each recessed catch has a short bridge, with a continuous roof.
+   for(const p of pockets){
+    face([at(p,lower+1.2)],'#385771');
+    loft(()=>p,[lower,lower+1.2],shade,true);
+   }
+   const levels=[lower,...bands(upper)];
+   loft(outline,slice?levels:[lower,upper],shade);
+   if(!slice)for(const x of centres)loft(z=>socket(x,z),levels,shade,true);
+  }
   // A pair of stops limits clockwise travel once the lugs are over the panel.
   function stops(x,half=false){
    for(const dir of half?[1]:[-1,1])
-    box(x+dir*(slot+1.05),-dir*(s.lugW/2+1.2),upper,2.1,2,1.7,'#395669',.35);
+    box(x+dir*(slot+1.05),-dir*(s.lugW/2+1.2),ramp,2.1,2,upper-ramp+1.7,'#395669',.35);
   }
   function underside(sign){
    const first=faces.length,start=focus<0?0:Math.min(Math.abs(lo),Math.abs(hi));
@@ -104,8 +170,10 @@ globalThis.beeFeeders=(()=>{
    const path=[...jointLine,...arc(sign*(end-3),front-3,3,1,sign>0?0:2),
      ...arc(sign*(end-3),rear+3,3,sign>0?4:2,3)];
    if(sign>0)path.reverse();
-   const holes=positions.flatMap((x,j)=>Math.sign(x)===sign&&shown(j)?[keyway(x,slot,s.lugW+2*s.twistGap)]:[]);
-   prism(path,lower,s.tray,shade,holes);
+   const centres=positions.filter((x,j)=>Math.sign(x)===sign&&shown(j));
+   const pockets=clips.filter(c=>Math.sign(c.x)===sign&&c.x>=lo&&c.x<=hi)
+    .map(c=>rounded(c.x,c.y-c.dir*5.7,s.jaw+.6,2.6,.35));
+   panel(path,centres,pockets);
    positions.forEach((x,j)=>{if(Math.sign(x)===sign&&shown(j))stops(x)});
    // Perimeter walls, 14 insulated landing pads and short registration bosses.
    // The wall ends follow the two different offsets of the centre seam.
@@ -123,49 +191,39 @@ globalThis.beeFeeders=(()=>{
     for(const [x,y,t] of [[fx,front-1,2],[rx,rear+.85,1.7]])
      box((x+sign*end)/2,y,upper,end-sign*x,t,-upper,shade);
    }
-   if(outside){
-    // Wide runners at the ends leave the full row accessible from below.
-    const length=front-rear-24,cy=(front+rear)/2;
-    const footX=sign*(end-s.runner/2-1.4);
-    box(footX,cy,floor,s.runner,length,lower-floor,shade,1.5);
-    box(footX,cy,floor,s.runner+1.4,length+1.8,1.6,'#344e61',2);
-    box(footX,cy,lower-2.8,s.runner+1.4,length+2,2.8,shade,1.8);
-   }
    for(const [x,y,bore] of mounts){
     if((x===0?Math.sign(y):Math.sign(x))!==sign||x<lo||x>hi)continue;
     round(x,y,3.15,upper,s.cavity,shade);
     round(x,y,(bore-.5)/2,-s.bt,Math.min(1,s.bt*.75),'#a6bcc8');
    }
-   move(first,dx*sign,0,dy);
+   if(plate)move(first,-sign*(edge-half/2),-(front+rear)/2+sign*(depth+spacing)/2,-lower);
+   else move(first,dx*sign,0,dy);
   }
   function clamps(){
-   const h=canopy(s).top,t=s.wallT;
-   function clampAt(x,dir){
-    const side=x===0?dir:Math.sign(x);
-    if(x<lo||x>hi||!included(side))return;
-    const y=dir===1?s.front:rear,gap=.22;
-    const col=colors.Clamps,bite=dir===1?6.5:8;
-    // Raised keeper on the underside. The lower jaw flexes over it to latch.
-    if(visible.has('Tray')){
-     const first=faces.length;
-     box(x,y-dir*(bite-3.1),lower-.95,s.jaw-.8,1.8,.95,'#385771',.45);
-     move(first,dx*side,0,dy);
+   if(!plate&&!visible.has('Clamps'))return;
+   // One constant-width extrusion per clip. The four long spines continue
+   // directly into the feet, so all eleven parts print on a full flat side.
+   for(const [i,{x,y,dir,leg}] of clips.entries()){
+    if(!plate&&(x<lo||x>hi||!included(Math.sign(x))))continue;
+    const out=-t-.22,bottom=lower-t;
+    const outline=[[out,h+t],[7.6,h+t],[7.6,h],[-.22,h],[-.22,lower],
+     [4.8,lower],[4.8,lower+.9],[6.6,lower+.9],[6.6,lower],[7.6,lower],[7.6,bottom]];
+    if(leg)outline.push([out+s.runner,bottom],[out+s.runner,floor+2.6],[7.6,floor+2.6],
+     [7.6,floor],[out,floor]);
+    else outline.push([out,bottom]);
+    const first=faces.length;
+    prism(outline,0,s.jaw,colors.Clamps);
+    for(const f of faces.slice(first)){
+     f.clip=i;
+     f.rings=f.rings.map(r=>r.map(([u,z,w])=>plate?
+      [(i-5)*clipPitch+u-(out+7.6)/2,z-floor-smallDepth/2+2*pitch+3.5,w]:
+      [x+dx*Math.sign(x)-dir*(w-s.jaw/2),y+dir*((split?32:0)-u),z]));
     }
-    if(!visible.has('Clamps'))return;
-    const begin=faces.length;
-    box(x,y+dir*(t/2+gap),lower-t,s.jaw,t,h-lower+2*t,col,.9);
-    for(const z of [lower-t,h]){
-     const relief=z===h?0:1.2;
-     box(x,y-dir*(bite-t-gap)/2,z,s.jaw,bite+t+gap,t-relief,col,.65);
-     if(relief)box(x,y-dir*(bite-4.4-t-gap)/2,z+t-relief,s.jaw,bite-4.4+t+gap,relief,col,.55);
-     box(x,y-dir*(bite-2.2),z+(z===h?t:-.18),s.jaw*.62,1.2,.18,'#8baabc',.4);
-    }
-    // Step down around the keeper and return to the panel behind it.
-    box(x,y-dir*(bite-.9),lower-1.2,s.jaw,1.8,1.2,'#38546b',.4);
-    move(begin,dx*side,split?dir*32:0,0);
    }
-   for(const n of [-2,-1,0,1,2])clampAt(n*s.pitch,1);
-   for(const d of [-1,1])for(const x of [edge-13,s.pitch,s.access/2+s.jaw/2+3])clampAt(x*d,-1);
+  }
+  if(plate&&!small){
+   for(const sign of [-1,1])underside(sign);
+   return;
   }
   if(detail){
    // Cut away the front of the PCB and socket, leaving the full removable carrier.
@@ -178,17 +236,14 @@ globalThis.beeFeeders=(()=>{
     }
     section(s.port/2,-s.bt,s.bt,materials.Board);
     prism([...arc(0,0,7.5,2,4,36),...arc(0,0,s.port/2,4,2,36)],0,.1,'#e5bf61');
-    const w=s.lugW/2+s.twistGap,alpha=Math.acos(w/slot);
-    const socket=[[-size,-size],[size,-size],[size,0],...circlePath(0,0,slot,18,-alpha,0).reverse(),
-      [w,-slot-2.35],[-w,-slot-2.35],...circlePath(0,0,slot,18,-Math.PI,-Math.PI+alpha).reverse(),[-size,0]];
-    prism(socket,lower,s.tray,shade);
+    panel([[-size,-size],[size,-size],[size,0],[-size,0]],[0],[],true);
    }else{
     prism(rounded(0,0,size*2,size*2,2),-s.bt,s.bt,materials.Board,[circle(0,0,s.port)]);
     round(0,0,7.5,0,.1,'#e5bf61',[circle(0,0,s.port)]);
-    prism(rounded(0,0,size*2,size*2,2),lower,s.tray,shade,[keyway(0,slot,s.lugW+2*s.twistGap)]);
+    panel(rounded(0,0,size*2,size*2,2),[0]);
    }
   }else if(mode!=='Section'){
-   if(visible.has('Tray'))for(const sign of [-1,1])
+   if(!small&&visible.has('Tray'))for(const sign of [-1,1])
     if(included(sign)&&(focus<0||sign===(focus<2?-1:1)))underside(sign);
    clamps();
   }
@@ -201,16 +256,19 @@ globalThis.beeFeeders=(()=>{
     const b=sign>0?(focus<0||focus===3?edge:hi):Math.min(-s.seam/2,hi);
     for(const [j,x] of positions.entries()){
      if(!shown(j)||Math.sign(x)!==sign)continue;
-     if(visible.has('Tray'))wall(a,x-slot,lower,s.tray,shade);
-     a=x+slot;
+     if(visible.has('Tray'))wall(a,x-slot-span,lower,s.tray,shade);
+     a=x+slot+span;
      const drop=18*Math.max(0,stage[j]-1),top=lip-drop,r=s.tubeDia/2,end=top-s.tubeH;
      const rim=top-s.rimH;
      for(const d of [-1,1]){
       const bar=(l,u,z,h,col)=>wall(x+(d<0?-u:l),x+(d<0?-l:u),z,h,col);
+      const profile=(points,col)=>prism(points.map(([u,z])=>[x+d*u,z]),0,.5,col,[],false,false,0);
+      if(visible.has('Tray'))profile([[slot+span,lower],[slot,lower],...bands(upper).map(z=>[slot+flare(z),z]),[slot+span,upper]],shade);
       if(visible.has('Inserts')){
        bar(s.socket/2,radius,lower-s.flange-drop,s.flange,colors.Inserts);
        bar(s.socket/2,neck,lower-drop,lip-s.rimH-lower,colors.Inserts);
-       if(stage[j]<.2)bar(neck,neck+2.1,upper+s.twistGap,1.3,'#da842b');
+       if(stage[j]===0)profile([...bands(lipEnd).map(z=>[neck+flare(z),z]),
+        [neck+span,lipEnd+1.3],[neck,lipEnd+1.3]],'#da842b');
       }
       if(visible.has('Tubes')){
        bar(r-.58,s.rim/2,rim,s.rimH,'#95c9dc');
@@ -220,24 +278,33 @@ globalThis.beeFeeders=(()=>{
       }
      }
     }
-    if(visible.has('Tray')){
-     wall(a,b,lower,s.tray,shade);
-     if(focus<0||focus===0||focus===3)box(sign*(edge-s.runner/2-1.4),-.25,floor,s.runner,.5,lower-floor,shade);
-    }
+    if(visible.has('Tray'))wall(a,b,lower,s.tray,shade);
    }
    return;
   }
   function insert(active){
    const hole=passage(s,capY),z=lower-s.flange;
-   round(0,0,radius,z,s.flange,colors.Inserts,[hole]);
+   // Scallops run through the flange, keeping the complete bottom face flat.
+   const groove=Math.min(.68,radius-slotEnd-.16);
+   const rim=circlePath(0,0,1,160).map(([x,y],i)=>{
+    const r=radius-groove*.5*(1-Math.cos(tau*i/8));
+    return [x*r,y*r];
+   });
+   prism(rim,z,s.flange,active?'#ffcf70':colors.Inserts,[hole]);
    round(0,0,neck,lower,lip-s.rimH-lower,'#edaa44',[hole]);
-   // Two opposed lugs ride above the panel. Bronze ribs are finger grips.
    for(const sign of [-1,1]){
-    box(sign*(neck+.53),0,upper+s.twistGap,3.2,s.lugW,1.3,'#da842b',.5);
-    for(const n of [-1,0,1])
-     box(sign*(radius-4+n*1.65),0,z-1.25,1.15,10,1.25,'#d7842c',.48);
+    function wing(z){
+     const r=neck+flare(z),w=s.lugW/2;
+     const arc=Array.from({length:11},(_,i)=>{
+      const y=w*(i/5-1);
+      return [sign*Math.sqrt(r*r-y*y),sign*y];
+     });
+     return [[sign*(neck-1),-sign*w],...arc,[sign*(neck-1),sign*w]];
+    }
+    const col='#da842b';
+    loft(wing,bands(lipEnd),col);
+    prism(wing(lipEnd),lipEnd,1.3,col);
    }
-   round(0,0,radius-.6,z-.25,.25,active?'#fff5cd':'#efaa43',[circle(0,0,2*(radius-1.25))]);
   }
   function tube(){
    const r=s.tubeDia/2,end=lip-s.tubeH,mid=end+s.tubeH*.46;
@@ -280,8 +347,14 @@ globalThis.beeFeeders=(()=>{
    box(0,cy,cz-capR-1,4.4,s.capT,2.1,'#aaceda',.55);
   }
   for(const [j,x] of positions.entries()){
-   if(detail?j!==selected:(!shown(j)||!included(Math.sign(x))))continue;
+   if(!small&&(detail?j!==selected:(!shown(j)||!included(Math.sign(x)))))continue;
    const begin=faces.length,u=stage[j];
+   if(small){
+    insert(false);
+    move(begin,(j%4-1.5)*pitch,Math.floor(j/4)*pitch+radius-smallDepth/2,s.flange-lower);
+    for(let i=begin;i<faces.length;i++)faces[i].insert=j;
+    continue;
+   }
    if(detail||visible.has('Inserts'))insert(!detail&&selected===j);
    if(detail||visible.has('Tubes'))tube();
    const lift=detail?0:dy-(split?19:0);
@@ -289,12 +362,27 @@ globalThis.beeFeeders=(()=>{
      (split&&!detail?1:Math.min(1,u))*Math.PI/2);
   }
  }
- const orbit=name=>name==='Under'||name==='Feeder';
+ const orbit=name=>name==='Under'||name==='Feeder'||name==='Plate';
+ const layouts={
+  panel:['Bottom panels','Outside faces down. The locating pads and stops grow upward. Only the 2.6 mm catch recesses need bridging.'],
+  small:['Inserts and clamps','Eight inserts rest on flat flanges. Seven clamps and four clamps with feet lie on their sides.'],
+  base:['Chamber bases','Place the PCB contact faces down. The rounded finger openings face up.'],
+  top:['Rail tops','Place the engraved faces down. The rail lips and spring tabs start on the bed. Check bridging across the recessed numbers.']
+ };
+ function plateSizeFor(s){
+  const {depth,half,topDepth}=footprint(s);
+  const {floor}=sizes(s);
+  if(platePart==='small')return [Math.max(4*s.disc+15,10*(s.wallT+12)+7.82+s.wallT),
+   2*(s.disc+5)+canopy(s).top+s.wallT-floor+3.5];
+  return [half,2*(platePart==='top'?topDepth:depth)+spacing];
+ }
+ function resetPlate(){$('#platePart').value=platePart='panel'}
  function reset(){
-  cancelAnimationFrame(anim);stage.fill(0);selected=4;cover='both';sectioned=true;
+  resetPlate();cancelAnimationFrame(anim);stage.fill(0);selected=4;cover='both';sectioned=true;
   $('#whichTube').value=selected;$('#trayHalves').value=cover;
  }
  function view(name){
+  if(name==='Plate'){tilt=1.18;yaw=0}
   if(name==='Under'){tilt=-.77;yaw=.15}
   if(name==='3D'){tilt=.43;yaw=-.24}
   if(name==='Feeder'){tilt=.33;yaw=-.62}
@@ -336,8 +424,11 @@ globalThis.beeFeeders=(()=>{
   }
   Object.assign(materials,colors);
   for(const k of Object.keys(colors))visible.add(k);
-  $('#views').innerHTML=[['3D','Assembly'],['Under','Underside'],['Feeder','One feeder'],['PCB','PCB'],['Top','Top'],['Section','Section']]
+  $('#views').innerHTML=[['3D','Assembly'],['Under','Underside'],['Feeder','One feeder'],['PCB','PCB'],['Top','Top'],['Section','Section'],['Plate','Print layout']]
    .map(([id,title])=>'<button data-view="'+id+'">'+title+'</button>').join('');
+  $('#platePart').replaceChildren(...Object.entries(layouts).map(([id,[label]])=>new Option(label,id)));
+  resetPlate();
+  $('#plates label').textContent='Parts on bed';
   const panel=document.createElement('div');panel.id='feederPanel';
   panel.innerHTML='<div class="row"><label for="whichTube">Feeder</label><select id="whichTube"></select>'+
    '<div class="group" id="motion" aria-label="Insert position"><button>Locked</button><button>Turn 90°</button><button>Lower</button></div>'+
@@ -399,10 +490,12 @@ globalThis.beeFeeders=(()=>{
   $('#trayControls').classList.toggle('hidden',detail);
   $('#cutaway').classList.toggle('hidden',!detail);
   $('#cutaway').setAttribute('aria-pressed',sectioned);
-  $('#focus').disabled=detail;
-  $('#explode').disabled=detail;
+  const plate=mode==='Plate',below=plate&&Math.sin(tilt)<0;
+  $('#flip').textContent=plate?(below?'Show bed':'Bed face'):'Flip';
+  $('#focus').disabled=detail||plate;
+  $('#explode').disabled=detail||plate;
   $('#layers').classList.toggle('hidden',detail||['PCB','Joint','Plate'].includes(mode));
-  $('#slide').parentElement.classList.toggle('hidden',detail||under||mode==='PCB');
+  $('#slide').parentElement.classList.toggle('hidden',detail||under||plate||mode==='PCB');
   $$('#motion button').forEach((b,i)=>b.setAttribute('aria-pressed',Math.abs(u-i)<.01));
   $('#seatAll').disabled=stage.every(v=>v===0);
   const spare=s.stand-s.tubeH-s.mouth;
@@ -430,7 +523,21 @@ globalThis.beeFeeders=(()=>{
   }
   if(!warnings.length)$('#issues').textContent=mode==='PCB'?'PCB artwork is a visual reference.':
    'Design review · 1.5 mL tubes with attached caps. Check the actual rim, hinge and cap dimensions before printing.';
+  if(plate){
+   const [label,note]=layouts[platePart],dims=plateSizeFor(s);
+   const fits=Math.max(...dims)<=plateSize;
+   $('#readout').innerHTML=label+'<span>X1 Carbon · 256 × 256 mm</span>';
+   $('#buildNote').textContent=below?
+    (platePart==='panel'?'The eleven catch recesses are 1.2 mm deep. Bridge each across its short side.':
+     platePart==='top'?'The numbered faces sit on the bed. The four recessed digits need local bridging.':
+     'The broad contact faces start on the bed.') : note;
+   $('#size').textContent=(fits?'Layout ':'Requested layout ')+dims.map(fmt).join(' × ')+' mm';
+   if(!fits){
+    $('#issues').className='warn';
+    $('#issues').prepend('The set exceeds one bed. Split the layout before printing. ');
+   }else if(!warnings.length)$('#issues').textContent='Orientation study · Check first layers and bridges in the slicer before printing.';
+  }
   $('#derived').textContent='Body clearance '+fmt((s.socket-s.tubeDia)/2)+' mm per side · Rim support '+fmt((s.rim-s.socket)/2)+' mm per side · Gap between inserts '+fmt(Math.min(s.span,s.pitch-s.span)-s.disc)+' mm.';
  }
- return {keys,port,orbit,setup,ready,reset,view,header,render,validate};
+ return {keys,port,orbit,setup,ready,reset,view,header,render,validate,sizes,plateSizeFor};
 })();

@@ -40,18 +40,107 @@ const fs=require('node:fs/promises');
     ports:centres(faces.find(f=>f.pcb===1).rings.slice(-8)),
     bosses:top('#a6bcc8',-.6).length,
     stops:top('#395669',-3.9).length,
-    catches:top('#385771',-8.8).length,
-    hooks:top('#38546b',-8.8).length,
-    lugs:top('#da842b',-4).length,
-    grips:top('#d7842c',-11.2).length,
-    clampJaws:top(materials.Clamps,30.8).filter(f=>{
+    catches:top('#385771',-7.6).filter(f=>{
      const ys=f.rings[0].map(p=>p[1]);
-     return Math.max(...ys)-Math.min(...ys)>design.shared.wallT+.01
-    }).length
+     return Math.abs(Math.max(...ys)-Math.min(...ys)-2.6)<1e-6;
+    }).length,
+    lugs:top('#da842b',-4).length,
+    clamps:new Set(faces.filter(f=>f.clip!==undefined).map(f=>f.clip)).size,
+    legs:new Set(faces.filter(f=>f.clip!==undefined&&f.rings[0].some(p=>p[2]===-49.6)).map(f=>f.clip)).size
    }
   })()`);
   const centres=[27.0069,67.0069,116.9655,156.9655,207.0069,247.0069,297.0207,337.0207].map(x=>[x,0]);
-  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,bosses:14,stops:16,catches:11,hooks:11,lugs:16,grips:48,clampJaws:11});
+  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,bosses:14,stops:16,catches:11,lugs:16,clamps:11,legs:4});
+  // Sample the competing radial profiles over a quarter turn. The stops
+  // sit behind the seated lugs. Withdrawal uses the two straight keyways.
+  const sweep=await page.evaluate(()=>{
+   const s=design.shared,{neck,slot,span,flare,start,upper}=feeders.sizes(s);
+   let growth=0,clearance=Infinity,stopGap=Infinity;
+   for(let z=start;z<upper+s.twistGap;z+=.01){
+    growth=Math.max(growth,flare(z+.2)-flare(z));
+    if(z<=upper)clearance=Math.min(clearance,slot+flare(z)-neck-flare(z));
+    const r=neck+flare(z);
+    for(let i=0;i<=90;i++){
+     const a=i*Math.PI/180;
+     for(const y of [-s.lugW/2,0,s.lugW/2]){
+      const x=Math.sqrt(r*r-y*y),v=x*Math.sin(a)+y*Math.cos(a);
+      stopGap=Math.min(stopGap,v+s.lugW/2+1.2-1);
+     }
+    }
+   }
+   return {growth,clearance,stopGap,retention:neck+span-slot};
+  });
+  assert.ok(sweep.growth<.17&&sweep.clearance>.299&&sweep.stopGap>.19&&sweep.retention>1.8);
+  // Check real socket and flange vertices, including clearance at the two
+  // ends of the keyway and minimum rim coverage throughout rotation.
+  assert.ok(await page.evaluate(()=>{
+   const faces=geometry(),cx=-154.9931;
+   const socket=faces.find(f=>f.color===materials.Tray&&f.rings.length>5).rings[1];
+   const flange=faces.find(f=>f.color===materials.Inserts&&f.rings[0].length===160).rings[0];
+   const radial=([x,y])=>Math.hypot(x-cx,y);
+   const v=Math.max(...socket.map(radial));
+   const minGrip=Math.min(...flange.map((p,i)=>{
+    const q=flange[(i+1)%flange.length];
+    return radial([(p[0]+q[0])/2,(p[1]+q[1])/2]);
+   }));
+   return v>16.33&&minGrip-v>.14;
+  }));
+  await view('Plate');
+  await page.click('#flip'); // Hide the bed itself, leaving only print geometry.
+  for(const [layout,height] of [['panel',8.8],['small',9],['base',25.8],['top',5.8]]){
+   await page.selectOption('#platePart',layout);
+   const report=await page.evaluate(()=>{
+    const faces=geometry();
+    function bounds(fs){
+     const pts=fs.flatMap(f=>f.rings.flat());
+     return [0,1,2].map(a=>{
+      const values=pts.map(p=>p[a]);
+      return [Math.min(...values),Math.max(...values)].map(v=>+v.toFixed(5));
+     });
+    }
+    const parts=[];
+    if(platePart==='small'){
+     for(const [part,n] of [['clip',11],['insert',8]])for(let i=0;i<n;i++)
+      parts.push(bounds(faces.filter(f=>f[part]===i)));
+    }
+    // Orthographic footprint test at 0.125 mm. Allow the intentional
+    // short bridges over the shallow catches and recessed numbers only.
+    const size=2048;
+    const mask=filter=>{
+     const ctx=new OffscreenCanvas(size,size).getContext('2d');
+     ctx.translate(size/2,size/2);
+     ctx.scale(8,8);
+     for(const f of faces.filter(filter)){
+      ctx.beginPath();
+      for(const path of f.rings){
+       ctx.moveTo(...path[0].slice(0,2));
+       for(const [x,y] of path)ctx.lineTo(x,y);
+       ctx.closePath();
+      }
+      ctx.fill('evenodd');
+     }
+     return ctx.getImageData(0,0,size,size).data;
+    };
+    const contact=mask(f=>f.rings[0].every(p=>Math.abs(p[2])<1e-6)||
+     ['#385771','#665f4e'].includes(f.color));
+    const projected=mask(()=>true);
+    let extra=0;
+    for(let i=3;i<contact.length;i+=4)if(contact[i]<10&&projected[i]>245)extra++;
+    return {extra,parts,bounds:bounds(faces),dims:feeders.plateSizeFor(design.shared)};
+   });
+   const {bounds:[x,y,z],dims,parts,extra}=report;
+   console.log(layout,x,y,z,'uncovered pixels',extra);
+   assert.deepEqual(z,[0,height]);
+   assert.ok([...x,...y].every(v=>Math.abs(v)<128));
+   assert.ok(Math.abs(x[1]-x[0]-dims[0])<.001&&Math.abs(y[1]-y[0]-dims[1])<.001);
+   assert.ok(extra<10,layout+' extends outside its first-layer footprint');
+   for(const [i,a] of parts.entries()){
+    assert.equal(a[2][0],0);
+    for(const b of parts.slice(i+1))
+     assert.ok([0,1].some(k=>a[k][1]+4<=b[k][0]||b[k][1]+4<=a[k][0]));
+   }
+  }
+  await view('Under');
   for(const [half,n] of [['left',4],['right',4],['none',0],['both',8]]){
    await page.selectOption('#trayHalves',half);
    assert.equal(await count(),n);
@@ -115,7 +204,7 @@ const fs=require('node:fs/promises');
   assert.deepEqual(await value('design'),saved);
   for(const width of [320,390,728,1024,1280]){
    await page.setViewportSize({width,height:820});
-   for(const name of ['Under','Feeder','3D']){
+   for(const name of ['Under','Feeder','3D','Plate']){
     await view(name);
     assert.ok(await value('document.documentElement.scrollWidth<=innerWidth'),width+' '+name);
    }

@@ -428,7 +428,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
    const dx=plate?-side*(hood.edge-half/2+(integrated&&part==='top'?integrated.extra/2:0)):side*9;
    const inverted=plate&&part==='top',size=inverted?topDepth:depth;
    const offset=plate?size/2-s.front-(inverted?s.pull:0):0;
-   const dy=plate&&!fileSide&&both?side*(size+spacing)/2:0;
+   const dy=plate&&!fileSide&&(both||feeders)?side*(size+spacing)/2:0;
    rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,(inverted?-1:1)*(y+offset)+dy,inverted?hood.top-z:z]));
   }
   faces.push({rings,color,alpha,pcb});
@@ -480,7 +480,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
    face([[...path,[corner[0],corner[1],z]]],tint(color,.94));
   }
  }
- if(plate){
+ if(plate&&(!feeders||Math.sin(tilt)>=0)){
   block(0,0,-2,plateSize,plateSize,2,'#345157');
   for(let n=-120;n<=120;n+=20){
    block(n,0,-.05,.25,256,.08,'#547176');block(0,n,-.05,256,.25,.08,'#547176');
@@ -491,9 +491,10 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  const mounts=[];
  for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y,s.hole]);
  for(const sign of [-1,1])mounts.push(...rearMounts(s,sign));
- if(feeders&&!solids&&!plate&&mode!=='PCB'&&mode!=='Joint'&&!rear){
+ const lowerPlate=plate&&['panel','small'].includes(platePart);
+ if(feeders&&!solids&&(!plate||lowerPlate)&&mode!=='PCB'&&mode!=='Joint'&&!rear){
   feeders.render({s,mode,focus,visible,split,lo,hi,mounts,faces,prism,face});
-  if(mode==='Feeder')return faces;
+  if(mode==='Feeder'||lowerPlate)return faces;
  }
  if(integrated&&!['PCB','Joint','Section'].includes(mode)){
   integrated.render({s,mode,focus,visible,prism,block,raise,solids,setSide:(sign,kind)=>{side=sign;part=kind}});
@@ -526,7 +527,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  if(mode==='PCB')return faces;
  if(visible.has('Cover')&&!section&&hood.valid){
   for(const sign of [-1,1]){
-   if((plate&&!fileSide&&!both&&sign===1)||(single&&sign!==Math.sign(centre(focus))))continue;
+   if((plate&&!feeders&&!fileSide&&!both&&sign===1)||(single&&sign!==Math.sign(centre(focus))))continue;
    side=sign;
    const near=!single||focus===1||focus===2,far=!single||focus===0||focus===3;
    const rearY=back-s.skirt;
@@ -571,7 +572,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  if(rear)return faces;
  for(const i of stations){
   side=i<2?-1:1;
-  if(plate&&!fileSide&&!both&&side===1)continue;
+  if(plate&&!feeders&&!fileSide&&!both&&side===1)continue;
   const c=config(i),x=centre(i),l=latch(c);
   const left=x-p/2-(i===0?c.end:0),right=x+p/2+(i===3?c.end:0);
   const a=-c.back,b=c.front,slot=l.slot,ledge=slot-c.lip;
