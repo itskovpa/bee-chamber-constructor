@@ -90,7 +90,7 @@ summary small{float:right;font-weight:400}
 <main>
 <section id="viewer" aria-label="Model preview">
 <nav><div class="group" id="views"><button data-view="3D">3D</button><button data-view="Top">Top</button><button data-view="Joint">Joint</button><button data-view="Section">Section</button><button data-view="Rear">Rear</button><button data-view="Plate">Plate</button></div>
-<div class="row"><button id="explode" aria-pressed="false">Explode</button><select id="focus" aria-label="Show assembly or a single station"><option value="-1">Full board</option><option value="0">Chamber 1</option><option value="1">Chamber 2</option><option value="2">Chamber 3</option><option value="3">Chamber 4</option></select></div></nav>
+<div class="row"><button id="explode" aria-pressed="false">Explode</button><select id="focus" aria-label="Show assembly or a single station"><option value="-1">Full board</option><option value="0">Chamber 4</option><option value="1">Chamber 3</option><option value="2">Chamber 2</option><option value="3">Chamber 1</option></select></div></nav>
 <div id="scene">
 <canvas aria-label="3D assembly. Drag to rotate, use arrow keys to orbit or use the view buttons." tabindex="0"></canvas>
 <div id="readout"></div>
@@ -98,7 +98,7 @@ summary small{float:right;font-weight:400}
 </div>
 <div class="legend" id="layers"></div>
 <p id="buildNote"></p>
-<div class="row hidden" id="plates"><label for="platePart">Print layout</label><select id="platePart"><option value="base">Bases · PCB face down</option><option value="top">Tops · outer face down</option></select></div>
+<div class="row hidden" id="plates"><label for="platePart">Print layout</label><select id="platePart"><option value="base">Bases · PCB face down</option><option value="top">Tops · outer face down</option><option value="numbers">Numbers · face up</option></select></div>
 <div class="row"><button id="release" aria-pressed="false">Lift tabs</button><label for="slide">Slide lids</label><input id="slide" type="range" min="0" max="100" step="1" value="0"><output id="travel">0%</output></div>
 <div class="foot"><span id="gesture">Drag to rotate · Shift-drag to pan</span><span id="size"></span></div>
 <div id="issues" aria-live="polite"></div>
@@ -116,7 +116,8 @@ summary small{float:right;font-weight:400}
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmt=n=>String(+n.toFixed(3)), clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
-const ids=[0,1,2,3];
+// Keep saved overrides in physical left-to-right order.
+const ids=[0,1,2,3], chamberNumber=i=>4-i;
 // key, label, default, minimum, maximum, slider increment
 const groups=[
  ['Chamber',[
@@ -139,6 +140,9 @@ const groups=[
  ['Frame halves',[
   ['end','End margin',5,0,25,.1],['back','Rear wall reach',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
   ['bore','Screw bore Ø',3.4,1,8,.1],['seam','Joint gap',.3,.15,.6,.05],['pull','Pull projection',5.5,4,10,.5]]],
+ ['Number strips',[
+  ['strip','Strip thickness',1.2,.8,3,.2],['digit','Digit height',14,8,22,.5],
+  ['relief','Raised by',.8,.4,2,.2]]],
  ['Board & holes',[
   ['bw','PCB width',364,180,560,.1],['bd','PCB depth',101.317,50,195,.001],
   ['bt','PCB thickness',1.6,.4,6,.1],['pitch','Station pitch',90,45,135,.1],
@@ -147,7 +151,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:5,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:6,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let released=false,platePart='base';
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
@@ -160,7 +164,7 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(![1,2,3,4,5].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2,3,4,5,6].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
  if(obj.version<5)result.shared.bevel=0;
  for(const [i,source] of [obj.shared,...obj.overrides].entries()){
@@ -168,6 +172,7 @@ function validate(obj){
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(obj.version<6&&['strip','digit','relief'].includes(k))continue;
    if(obj.version<5&&k==='bevel')continue;
    if(obj.version<3&&k==='seam')continue;
    if(obj.version<4&&['arm','flex','beam','split','bite','play','skirt','pull'].includes(k))continue;
@@ -213,13 +218,16 @@ function footprint(s){
  const hood=canopy(s);
  const half=hood.edge+reach-s.seam/2,depth=s.front+hood.extent+s.skirt;
  const topDepth=depth+s.pull;
- const one=Math.max(half,topDepth)<=plateSize;
- return {half,depth,topDepth,one,both:one&&2*topDepth+spacing<=plateSize};
+ const stripDepth=hood.extent+s.skirt-s.rows/2+4;
+ const one=Math.max(half,topDepth,stripDepth)<=plateSize;
+ return {half,depth,topDepth,stripDepth,one,both:one&&2*topDepth+spacing<=plateSize};
 }
 function inspect(){
  const s=design.shared,warnings=[];
  const hood=canopy(s),{half,depth,one}=footprint(s);
  if(!one)warnings.push('A part exceeds the 256 mm X1 Carbon bed.');
+ if(s.digit+4>hood.extent+s.skirt-s.back)warnings.push('Reduce digit height to fit the connector cover.');
+ if(s.end<4||s.back<s.rows/2+2)warnings.push('Leave more room around the rear screw seats for the number strips.');
  if(!hood.valid)warnings.push('Increase the PCB depth to make room for the cover.');
  if(s.access<Math.max(15.7,s.plugW)+2*(s.air+.05))warnings.push('Widen the cable opening to clear the X9 plug on both sides.');
  if(hood.under<Math.max(s.chipH,s.plugH)+s.air)warnings.push('The roof is too low for the connector or components.');
@@ -242,6 +250,7 @@ function inspect(){
  for(const i of ids){
   const c=config(i),msg=[],l=latch(c);
   if(Math.max(l.slot,c.w/2)>c.pitch/2-reach-c.seam/2-1.2)msg.push('leave a thicker wall by the T joint');
+  if(l.slot+4.5>c.pitch/2)msg.push('leave room for the number strip screw tabs');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
   if(c.grip>c.pitch-2||c.cut>=c.front)msg.push('grip exceeds frame');
   if(2*c.bevel>=Math.min(c.w,c.d))msg.push('reduce the inner bevel to less than half the shorter side');
@@ -255,7 +264,7 @@ function inspect(){
   if(l.root-5<-c.ld/2||l.inner+3>0||c.flex>c.cap||l.inner<-c.lw/2+c.gap+1)msg.push('check tab dimensions');
   if(1.5*c.flex*(c.bite+.6)/(c.beam*c.beam)>.012)msg.push('lengthen the flexible tab or reduce its thickness');
   if(c.grip>0&&c.front-c.cut>=c.ld/2)msg.push('grip recess does not reach lid');
-  if(msg.length)warnings.push('Chamber '+(i+1)+' — '+msg.join(', ')+'.');
+  if(msg.length)warnings.push('Chamber '+chamberNumber(i)+' — '+msg.join(', ')+'.');
  }
  return {warnings,half,depth};
 }
@@ -284,11 +293,21 @@ function chamberOpening(x,c){
  return [[x+w,d-b],[x+w-b,d],[x-w+b,d],[x-w,d-b],
          [x-w,-d+b],[x-w+b,-d],[x+w-b,-d],[x+w,-d+b]];
 }
+// Upright with the connector at the back. The same outlines drive preview and STL.
+function numeral(i,x,y,height){
+ const glyphs=[
+  [[-2.2,-2.3],[.2,-4],[1.2,-4],[1.2,2.8],[2.5,2.8],[2.5,4],[-2.2,4],[-2.2,2.8],[-.2,2.8],[-.2,-2.2],[-1.5,-1.3]],
+  [[-2.7,-2.4],[-1.4,-4],[1.3,-4],[2.7,-2.6],[2.7,-.9],[-1,2.7],[2.8,2.7],[2.8,4],[-2.7,4],[-2.7,2.5],[1.3,-1.4],[1.3,-2.1],[.7,-2.7],[-.8,-2.7],[-1.7,-1.6]],
+  [[-2.6,-4],[1.4,-4],[2.7,-2.7],[2.7,-1.1],[1.7,0],[2.7,1],[2.7,2.7],[1.4,4],[-2.6,4],[-2.6,2.7],[.9,2.7],[1.3,2.3],[1.3,1.3],[.7,.65],[-1.4,.65],[-1.4,-.65],[.7,-.65],[1.3,-1.3],[1.3,-2.3],[.9,-2.7],[-2.6,-2.7]],
+  [[-.3,-4],[1.2,-4],[-1.6,1],[.8,1],[.8,-1.5],[2.15,-1.5],[2.15,1],[3,1],[3,2.3],[2.15,2.3],[2.15,4],[.8,4],[.8,2.3],[-3,2.3],[-3,.9]]
+ ];
+ return glyphs[chamberNumber(i)-1].map(([u,v])=>[x+u*height/8,y+v*height/8]);
+}
 function geometry(solids=null){
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
  const stations=single?[focus]:ids;
  const split=exploded&&mode==='3D',plate=mode==='Plate',rear=mode==='Rear';
- const hood=canopy(s),{half,depth,both}=footprint(s);
+ const hood=canopy(s),{half,depth,stripDepth,both}=footprint(s);
  const zshift=split?16:0,raise=zshift+(split?30:0);
  let part='board',tab=null,tabRole='arm';
  const centre=i=>(i-1.5)*p;
@@ -297,11 +316,13 @@ function geometry(solids=null){
  function face(rings,color,alpha=1){
   if(plate&&side&&part!==platePart)return;
   if(side&&(plate||split)){
-   const dx=plate?-side*(hood.edge-half/2):side*9;
-   const inverted=plate&&part==='top',size=inverted?depth+s.pull:depth;
-   const offset=plate?size/2-s.front-(inverted?s.pull:0):0;
+   const strip=part==='numbers';
+   const width=strip&&side===1?half-2*reach:half;
+   const dx=plate?-side*(hood.edge-width/2):side*9;
+   const inverted=plate&&part==='top',size=strip?stripDepth:inverted?depth+s.pull:depth;
+   const offset=plate?size/2-(strip?4-s.rows/2:s.front+(inverted?s.pull:0)):0;
    const dy=plate&&both?side*(size+spacing)/2:0;
-   rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,(inverted?-1:1)*(y+offset)+dy,inverted?hood.top-z:z]));
+   rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,(inverted?-1:1)*(y+offset)+dy,inverted?hood.top-z:plate&&strip?z-hood.top:z]));
   }
   faces.push({rings,color,alpha});
  }
@@ -393,6 +414,24 @@ function geometry(solids=null){
    part='top';
    prism(rounded((edgeX+sign*end)/2,(rearY-s.back)/2,Math.abs(sign*end-edgeX),-s.back-rearY),
      hood.under+raise,s.skin,materials.Cover,holes);
+   // Flat strips share the rear fasteners. Only the left strip reaches
+   // the centre screw, just like the asymmetric rail joint below it.
+   part='numbers';
+   const z=hood.top+raise+(split?16:0),y=-s.rows/2;
+   const lo=Math.min(edgeX,sign*end),hi=Math.max(edgeX,sign*end);
+   // A little extra clearance lets the strips drop over the screw pattern.
+   const outline=[[lo,rearY],[hi,rearY],[hi,-s.back]];
+   const bores=far?rearMounts(s,sign).map(([x,y])=>circle(x,y,s.bore+.1)):[];
+   for(let j=2;j>=-2;j--){
+    const x=j*p;
+    if(x-3.75<lo||x+3.75>hi)continue;
+    outline.push([x+3.75,-s.back],[x+3.75,y+4],[x-3.75,y+4],[x-3.75,-s.back]);
+    bores.push(circle(x,y,s.bore+.1));
+   }
+   outline.push([lo,-s.back]);
+   prism(outline,z,s.strip,materials.Cover,bores);
+   for(const i of stations)if(Math.sign(centre(i))===sign)
+    prism(numeral(i,centre(i),(rearY-s.back)/2,s.digit),z+s.strip,s.relief,'#224447');
   }
  }
  if(rear)return faces;
@@ -421,11 +460,6 @@ function geometry(solids=null){
     path.push(...seam.slice(1));holes.push(circle(0,-c.rows/2,c.bore));
    }else path.push([right,b]);
    if(kind==='base'){
-    // Recessed tally marks identify the chambers without a bridged engraving.
-    if(c.grip<32&&c.pitch>=70)for(let k=i;k>=0;k--){
-     const u=x+18+3*k;
-     path.push([u+1.5,b],[u+1.5,b-.9],[u,b-.9],[u,b]);
-    }
     if(c.grip&&c.cut){
      const u=c.grip/2;
      path.push([x+u,b],[x+u,b-c.cut],[x-u,b-c.cut],[x-u,b]);
@@ -609,7 +643,7 @@ function draw(){
   for(const i of list){
    const c=config(i),x=(ox+(i-1.5)*c.pitch*unit)/scale;
    ctx.textAlign='center';ctx.font='600 12px sans-serif';
-   const label=section?fmt(c.h)+' mm':String(i+1);
+   const label=section?fmt(c.h)+' mm':String(chamberNumber(i));
    const y=section?(oy-c.h*unit/2)/scale:(oy-c.d*unit*.25)/scale;
    if(x<14||x>W-14||y<46||y>H-25)continue;
    const tw=ctx.measureText(label).width+12;
@@ -622,23 +656,23 @@ function draw(){
 
 function update(){
  const {warnings,half,depth}=inspect(),c=config(target),s=design.shared;
- const {both,one}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
- const fitText=both?'Two 256 mm plates · Print bases upright and rail tops upside down.':one?'Print each part separately on the 256 mm bed.':'Reduce frame size to fit the 256 mm bed.';
+ const {both,one,stripDepth}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
+ const fitText=both?'Three plates · Bases upright, rail tops upside down and number strips face up.':one?'Print each part separately on the 256 mm bed.':'Reduce frame size to fit the 256 mm bed.';
  $('#issues').className=warnings.length?'warn':'';
  $('#issues').innerHTML=warnings.length?'<b>Check dimensions</b><ul>'+warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>':fitText;
- $('#size').textContent=plate?'Each '+fmt(half)+' × '+fmt(depth+(platePart==='top'?s.pull:0))+' mm':'2 bases · 2 tops · 4 built-in tabs';
+ $('#size').textContent=plate?(platePart==='numbers'?'Widest ':'Each ')+fmt(half)+' × '+fmt(platePart==='numbers'?stripDepth:depth+(platePart==='top'?s.pull:0))+' mm':'2 bases · 2 tops · 2 number strips';
  $('#buildNote').textContent=mode==='Joint'?'Lower the right base onto the left to engage the square T keys. Join the two tops the same way, then align the screw holes.':
-  plate?(platePart==='base'?'Bases · Flat PCB contact surfaces down.':'Tops · Outer faces down, rail steps and latch teeth up.')+(both?'':' Left part shown.'):rear?
+  plate?(platePart==='base'?'Bases · Flat PCB contact surfaces down.':platePart==='numbers'?'Number strips · Digits up. Use the rear screws to secure both strips.':'Tops · Outer faces down, rail steps and latch teeth up.')+(both?'':' Left part shown.'):rear?
   'Rear wall hidden · Roof underside '+fmt(hood.under)+' mm above the PCB. Cable opening '+fmt(s.access)+' mm wide.':
   'Lift the orange tab to slide a lid. Hold it up while closing, then release it in front of the acrylic.';
  $('#readout').innerHTML=mode==='Joint'?'Centre joint · base view<span>Square T keys · '+fmt(s.seam)+' mm gap</span>':plate?'X1 Carbon · Plate layout<span>'+(warnings.length?'Resolve dimension warnings before printing.':fitText)+'</span>':rear?
-  'Rear cutaway<span>'+(focus<0?'Assumed plug '+fmt(s.plugW)+' × '+fmt(s.plugH)+' mm':'Station '+(focus+1)+' · X9 hidden')+' · Cover height '+fmt(hood.top)+' mm</span>':
-  (focus<0?'Four stations':('Chamber '+(focus+1)))+
+  'Rear cutaway<span>'+(focus<0?'Assumed plug '+fmt(s.plugW)+' × '+fmt(s.plugH)+' mm':'Station '+chamberNumber(focus)+' · X9 hidden')+' · Cover height '+fmt(hood.top)+' mm</span>':
+  (focus<0?'Four stations':('Chamber '+chamberNumber(focus)))+
   (mode==='Section'?' · Centre section':exploded?' · Exploded':'')+
-  '<span>'+ (focus<0&&target<0?'Shared':('Chamber '+((target>=0?target:focus)+1)))+' opening   '+fmt(c.w)+' × '+fmt(c.d)+' × '+fmt(c.h)+' mm</span>';
- $('#derived').textContent='Track width '+fmt(c.lw+2*c.gap)+' mm · Slot height '+fmt(c.lt+c.lift)+' mm · Flat top '+fmt(hood.top)+' mm above PCB.';
+  '<span>'+ (focus<0&&target<0?'Shared':('Chamber '+chamberNumber(target>=0?target:focus)))+' opening   '+fmt(c.w)+' × '+fmt(c.d)+' × '+fmt(c.h)+' mm</span>';
+ $('#derived').textContent='Track width '+fmt(c.lw+2*c.gap)+' mm · Slot height '+fmt(c.lt+c.lift)+' mm · Flat top '+fmt(hood.top)+' mm above PCB · Raised numbers reach '+fmt(hood.top+s.strip+s.relief)+' mm.';
  $('#travel').textContent=target<0?Math.round(travel*100)+'%':fmt(travel*c.ld)+' mm';
- $('#slide').previousElementSibling.textContent=target<0?'Slide lids':'Slide lid '+(target+1);
+ $('#slide').previousElementSibling.textContent=target<0?'Slide lids':'Slide lid '+chamberNumber(target);
  $('#slide').value=Math.round(travel*100);
  $('#release').textContent=(released||travel?'Lower':'Lift')+(target<0?' tabs':' tab');
  $('#release').setAttribute('aria-pressed',!!(released||travel));
@@ -669,13 +703,13 @@ function sync(except){
   b.classList.toggle('changed',i>=0&&Object.keys(design.overrides[i]).length>0);
  }
  $('#scopeHint').textContent=target<0?'Edits apply to linked dimensions. Select a number to override one chamber.':
-  'Chamber '+(target+1)+' · '+count+(count===1?' override. ':' overrides. ')+'Cover, frame and board stay shared.';
+  'Chamber '+chamberNumber(target)+' · '+count+(count===1?' override. ':' overrides. ')+'Cover, frame and board stay shared.';
  $('#relink').hidden=!count;
  update();
 }
 function buildFields(){
  for(const i of [-1,...ids]){
-  const b=document.createElement('button');b.dataset.id=i;b.textContent=i<0?'All':i+1;
+  const b=document.createElement('button');b.dataset.id=i;b.textContent=i<0?'All':chamberNumber(i);
   b.onclick=()=>{target=i;if(focus>=0){focus=i;fit()}sync()};
   $('#targets').append(b);
  }

@@ -30,12 +30,42 @@ const path=require('node:path');
   assert.ok(Math.abs(hood.top-27.8)<1e-6);
   assert.ok(Math.abs(hood.under-25.8)<1e-6);
   assert.equal(await value('footprint(design.shared).topDepth'),112.317);
+  assert.deepEqual(await page.locator('#targets button').allTextContents(),['All','4','3','2','1']);
+  assert.deepEqual(await page.locator('#focus option').allTextContents(),
+   ['Full board','Chamber 4','Chamber 3','Chamber 2','Chamber 1']);
+  await page.selectOption('#focus','3');
+  assert.match(await page.innerText('#readout'),/Chamber 1/);
+  assert.match(await page.innerText('#scopeHint'),/Chamber 1/);
+  assert.equal(await page.innerText('label[for=slide]'),'Slide lid 1');
+  await page.click('#reset');
+  await value(`(()=>{
+   const solids=[];geometry(solids);
+   const pieces=solids.filter(f=>f.part==='numbers');
+   const strips=pieces.filter(f=>f.holes.length);
+   if(strips.map(f=>f.holes.length).join()!=='5,4')throw Error('rear mounting pattern');
+   const digits=pieces.filter(f=>!f.holes.length);
+   if(digits.length!==4)throw Error('missing numeral');
+   for(const [i,d] of digits.entries()){
+    const xs=d.outer.map(p=>p[0]),ys=d.outer.map(p=>p[1]);
+    // The outlines of 4, 3, 2 and 1 each have a distinct width at 14 mm.
+    if(Math.abs(Math.max(...xs)-Math.min(...xs)-[10.5,9.275,9.625,8.225][i])>1e-6)
+     throw Error('digit order');
+    if(Math.abs((Math.min(...xs)+Math.max(...xs))/2-(i-1.5)*90)>.3||
+       Math.min(...ys)>-58||Math.max(...ys)>-44||Math.max(...ys)-Math.min(...ys)!==14||
+       Math.abs(d.start-29)>1e-6||d.length!==.8)throw Error('raised number position');
+   }
+   const old=fresh();old.version=5;old.overrides[3].h=26;
+   for(const k of ['digit','strip','relief'])delete old.shared[k];
+   const saved=validate(old);
+   if(saved.overrides[3].h!==26||saved.shared.relief!==.8)throw Error('old settings');
+  })()`);
   // Four full-height corner bevels per opening. The joint and latch stay square.
   await value(`(()=>{
    const solids=[];geometry(solids);
    const bases=solids.filter(f=>f.part==='base'&&f.holes.some(h=>h.length===8));
    if(bases.length!==4)throw Error('missing chamber bevels');
    for(const base of bases){
+    if(base.outer.filter(([,y])=>y===40.5).length!==4)throw Error('front edge interrupted');
     const path=base.holes.find(h=>h.length===8);
     if(base.start!==0||base.length!==22)throw Error('incorrect bevel height');
     let area=0;
@@ -112,6 +142,11 @@ const path=require('node:path');
   assert.deepEqual(topBounds[0],[-94.5,94.5]);
   assert.ok(Math.abs(topBounds[1][0]+116.317)<1e-6&&Math.abs(topBounds[1][1]-116.317)<1e-6);
   assert.ok(Math.abs(topBounds[2][0])<1e-6&&Math.abs(topBounds[2][1]-5.8)<1e-6);
+  await page.selectOption('#platePart','numbers');
+  assert.deepEqual(await value(`(()=>{
+   const pts=geometry().filter(f=>f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
+   return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
+  })()`),[['-94.5','94.5'],['-39.317','39.317'],['0','2']]);
   await value('design.shared.bd=130;update()');
   assert.match(await page.innerText('#issues'),/separately/);
   await value('design.shared.pitch=130;update()');
@@ -127,7 +162,7 @@ const path=require('node:path');
   await scope(1);await page.click('#link_h');
   assert.equal(await value('config(1).h'),21);
   await page.click('#undo');assert.equal(await value('config(1).h'),30);
-  await change('lw',60);assert.match(await page.innerText('#issues'),/Chamber 2.*seating/);
+  await change('lw',60);assert.match(await page.innerText('#issues'),/Chamber 3.*seating/);
   await page.click('#undo');
   await page.selectOption('#focus','1');
   await page.click('[data-view=Section]');
