@@ -24,6 +24,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;border-block:1px sol
 nav,.foot{padding:11px 0;justify-content:space-between}
 .group{gap:0;flex-wrap:nowrap}
 .group button{border-radius:0;margin-right:-1px;flex:1}
+#views button{flex:0 0 auto}
 .group button:first-child{border-radius:6px 0 0 6px}
 .group button:last-child{border-radius:0 6px 6px 0;margin:0}
 #scene{position:relative;background:#edf2f1;isolation:isolate;border-radius:var(--radius,10px);overflow:hidden}
@@ -37,6 +38,7 @@ canvas:active{cursor:grabbing}
 .legend label{display:flex;align-items:center;gap:4px;cursor:pointer}
 .legend input{margin:0;accent-color:var(--t);width:15px;height:15px}
 #slide{flex:1;cursor:pointer}
+#buildNote{font-size:13px;margin:6px 0 10px}
 #travel{min-width:48px;text-align:right}
 #issues{padding:10px 0;font-size:13px;border-top:1px solid var(--line)}
 #issues.warn,#message{color:var(--warning-foreground,#894212);background:var(--warning-surface,#fff1da);padding:10px;border-radius:6px;max-height:105px;overflow:auto}
@@ -57,7 +59,7 @@ summary small{float:right;font-weight:400}
 .field input:invalid{border-color:#c86020}
 .field button:not([hidden]){padding:1px 5px;font-size:11px;display:block;margin-top:3px}
 #derived{margin:4px 0 12px}
-#message:empty,.hidden{display:none}
+#message:empty,.hidden,.legend label.hidden{display:none}
 @media(min-width:940px){
  body{padding:0 24px}
  #viewer{padding-right:22px}
@@ -87,7 +89,7 @@ summary small{float:right;font-weight:400}
 <div id="message" role="status"></div>
 <main>
 <section id="viewer" aria-label="Model preview">
-<nav><div class="group" id="views"><button data-view="3D">3D</button><button data-view="Top">Top</button><button data-view="Section">Section</button></div>
+<nav><div class="group" id="views"><button data-view="3D">3D</button><button data-view="Top">Top</button><button data-view="Section">Section</button><button data-view="Rear">Rear</button><button data-view="Plate">Plate</button></div>
 <div class="row"><button id="explode" aria-pressed="false">Explode</button><select id="focus" aria-label="Show assembly or a single station"><option value="-1">Full board</option><option value="0">Chamber 1</option><option value="1">Chamber 2</option><option value="2">Chamber 3</option><option value="3">Chamber 4</option></select></div></nav>
 <div id="scene">
 <canvas aria-label="3D assembly. Drag to rotate, use arrow keys to orbit or use the view buttons." tabindex="0"></canvas>
@@ -95,6 +97,7 @@ summary small{float:right;font-weight:400}
 <div class="tools"><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
 </div>
 <div class="legend" id="layers"></div>
+<p id="buildNote"></p>
 <div class="row"><label for="slide">Slide lids</label><input id="slide" type="range" min="0" max="100" step="1" value="0"><output id="travel">0%</output></div>
 <div class="foot"><span id="gesture">Drag to rotate · Shift-drag to pan</span><span id="size"></span></div>
 <div id="issues" aria-live="polite"></div>
@@ -107,7 +110,7 @@ summary small{float:right;font-weight:400}
 <p class="hint" id="derived"></p>
 </aside>
 </main>
-<footer class="foot">Concept preview · LongTermBoard2 · PCB used as floor. Electronics shown schematically. Save and load use local JSON files.</footer>
+<footer class="foot">Concept · PCB floor · Verify the height and width of X9 with its plug fitted. Support-free geometry is subject to slicing and a test print.</footer>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -125,8 +128,13 @@ const groups=[
   ['gap','Side gap',.3,0,2,.05],['lift','Top gap',.4,0,3,.05],['web','Rail base width',4,1,10,.1],
   ['lip','Lip overlap',2.4,.2,9,.1],['cap','Lip thickness',2, .5,6,.1],['length','Rail length',70,10,135,.1],
   ['stop','Stop depth',2.5,1,12,.1],['stopH','Stop height',3.4,.5,12,.1]]],
+ ['Electronics cover',[
+  ['chipH','Chip height',1.1,.5,10,.1],['plugH','Plug height',10,1,25,.1],
+  ['plugW','Plug width',18,12,38,.1],['access','Cable opening',24,16,42,.5],
+  ['air','Clearance',2,.2,6,.1],['skin','Roof thickness',2,1,5,.1],
+  ['rib','Rib width',2,1.2,3,.1]]],
  ['Frame halves',[
-  ['end','End margin',5,0,25,.1],['back','Rear extent',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
+  ['end','End margin',5,0,25,.1],['back','Rear wall reach',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
   ['bore','Screw bore Ø',3.4,1,8,.1]]],
  ['Board & holes',[
   ['bw','PCB width',364,180,560,.1],['bd','PCB depth',101.317,50,195,.001],
@@ -136,7 +144,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:1,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:2,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
 const config=i=>({...design.shared,...design.overrides[i]});
@@ -148,13 +156,14 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(obj?.version!==1||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
  for(const [i,source] of [obj.shared,...obj.overrides].entries()){
   if(!source||typeof source!=='object'||Array.isArray(source))throw Error();
   if(i && Object.keys(source).some(k=>!local.includes(k)))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(obj.version===1&&!i&&groups[3][1].some(f=>f[0]===k)&&!Object.hasOwn(source,k))continue;
    const n=source[k];
    if(!Number.isFinite(n)||n<min||n>max)throw Error();
    (i?result.overrides[i-1]:result.shared)[k]=n;
@@ -162,19 +171,53 @@ function validate(obj){
  }
  return result;
 }
+// Build one continuous ribbed canopy per half, mirrored around the connector.
+// Each clear interval closes at 45 degrees from both sides. The X9 interval
+// grows from the outer rib alone so the two prints need no shared bridge.
+function canopy(s){
+ const p=s.pitch,r=s.rib,t=s.access/2,edge=2*p+s.end;
+ const extent=s.bd-s.offset;
+ const cells=[[0,t],[t+r,p/2-10-r],[p/2-10,p/2+10],
+  [p/2+10+r,p-r],[p,1.5*p-10-r],[1.5*p-10,1.5*p+10],
+  [1.5*p+10+r,2*p-15-r],[2*p-15,edge-r]];
+ const valid=cells.every(([a,b])=>b>a)&&extent>s.back;
+ const base=s.chipH+s.air,entry=Math.max(s.plugH,s.chipH)+s.air;
+ const top=s.skin+Math.max(entry+t,...cells.slice(1).map(([a,b])=>base+(b-a)/2));
+ const profile=[[0,entry+t],[t,entry],[t,0]];
+ for(const [a,b] of cells.slice(1))profile.push([a,0],[a,base],[(a+b)/2,base+(b-a)/2],[b,base],[b,0]);
+ profile.push([edge,0],[edge,top],[0,top]);
+ return {extent,edge,valid,profile,top,cells,entry};
+}
+const plateSize=256,spacing=8;
+function footprint(s){
+ const hood=canopy(s);
+ const half=2*s.pitch+s.end,depth=s.front+Math.max(s.back,hood.extent+s.skin);
+ const one=Math.max(half,depth)<=plateSize;
+ const both=one&&2*depth+spacing<=plateSize;
+ return {half,depth,one,both};
+}
 function inspect(){
  const s=design.shared, warnings=[];
- const half=2*s.pitch+s.end,depth=s.front+s.back;
- if(Math.max(half,depth)>256) warnings.push('A frame half exceeds the 256 mm X1 Carbon bed.');
+ const hood=canopy(s),{half,depth,one}=footprint(s);
+ if(!one)warnings.push('A frame half exceeds the 256 mm X1 Carbon bed.');
+ if(!hood.valid)warnings.push('No room for the cover. Increase pitch or PCB depth, or reduce rear wall reach or cable opening.');
+ if(s.access<Math.max(15.7,s.plugW)+2*(s.air+.05))warnings.push('Widen the cable opening to clear the X9 plug on both sides.');
+ if(s.air<1)warnings.push('Less than 1 mm clearance above the component envelopes.');
+ if(s.back>38.25)warnings.push('Rear wall is too close to the front resistors. Keep reach at or below 38.25 mm.');
+ if(s.chipH<1.1)warnings.push('Component height is below the 1.1 mm IC in the board data.');
+ if(s.plugW<15.7)warnings.push('X9 alone occupies about 15.7 mm. Check the plug width.');
+ if(hood.extent<64.25)warnings.push('PCB rear edge falls short of the connector footprint.');
+ if(hood.edge<s.bw/2)warnings.push('The cover is narrower than the PCB.');
+ if(s.end-s.rib<1.6)warnings.push('Outer cover rib may overlap a rear board hole.');
  if(s.bw<4*s.pitch+s.hole || Math.min(s.offset,s.bd-s.offset)<(s.rows+s.hole)/2)
   warnings.push('Mount holes extend past the PCB. Check pitch, row span and board size.');
  if(s.end<s.bore/2 || Math.min(s.front,s.back)<(s.rows+s.bore)/2)
   warnings.push('A frame edge cuts through the screw bores.');
  if(s.bore<s.hole)warnings.push('The frame bore is smaller than the PCB mounting hole.');
- if(s.back>s.bd-s.offset-25.5)warnings.push('Check clearance to the rear electronics.');
  if(s.rows<=s.bore||s.span<=s.port)warnings.push('Adjacent holes overlap.');
  for(const i of ids){
   const c=config(i),msg=[],slot=c.lw/2+c.gap, wall=slot+c.web;
+  if(c.h<Math.max(s.chipH,s.plugH)+s.air)msg.push('check cover attachment at this wall height');
   if(c.r>Math.min(c.w,c.d)/2)msg.push('radius clipped to fit');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
   if(c.grip>c.pitch-2||c.cut>=c.front)msg.push('grip exceeds frame');
@@ -182,6 +225,9 @@ function inspect(){
   if(c.w/2>c.bw/2-Math.abs((i-1.5)*c.pitch)||c.d/2>Math.min(c.offset,c.bd-c.offset))msg.push('floor extends past PCB');
   if((c.lw-c.w)/2-c.gap<1||c.ld/2-c.d/2<1)msg.push('lid has under 1 mm seating margin');
   if(c.ld/2+c.stop>c.back+.0001||c.ld/2>c.front)msg.push('lid or stop overhangs frame');
+  if(c.ld<c.d||slot<c.w/2||c.length-c.ld/2>c.front||wall>c.pitch/2||
+     (c.cut>0&&c.grip/2>slot&&c.length-c.ld/2>c.front-c.cut))
+   msg.push('guide or stop lacks a supported base');
   if(wall>c.pitch/2-c.bore/2-.2)msg.push('rail conflicts with mounting clearance');
   if(slot<c.w/2 || c.lip<=c.gap*2 || c.lip>=slot)msg.push('check rail engagement');
   if(c.length>c.ld/2+c.front||c.length<c.ld*.7)msg.push('check rail length');
@@ -194,7 +240,7 @@ function inspect(){
 }
 
 // World coordinates in mm, +Y towards the operator, Z above the PCB.
-const materials={Board:'#28735e',Frame:'#d3c4a4',Rails:'#526b81',Lids:'#42bdd5'};
+const materials={Board:'#28735e',Frame:'#d3c4a4',Cover:'#b7aa8d',Rails:'#526b81',Lids:'#42bdd5'};
 const visible=new Set(Object.keys(materials));
 function rounded(x,y,w,d,r=0){
  r=clamp(r,0,Math.min(w,d)/2);
@@ -209,14 +255,27 @@ function rounded(x,y,w,d,r=0){
  return path;
 }
 const circle=(x,y,d)=>rounded(x,y,d,d,d/2);
+function railProfile(c){
+ const guide=c.lt+c.lift,peak=guide+c.lip+c.cap;
+ return [[0,0],[c.web,0],[c.web,peak],[-c.lip,peak],[-c.lip,guide+c.lip],[0,guide]];
+}
 function geometry(){
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
  const stations=single?[focus]:ids;
- const split=exploded&&mode==='3D',rise=split?15:0;
- const zshift=split?12:0;
+ const split=exploded&&mode==='3D',plate=mode==='Plate',rear=mode==='Rear';
+ const hood=canopy(s),{half,depth,both}=footprint(s);
+ const zshift=split?20:0;
  const centre=i=>(i-1.5)*p;
  const front=s.offset,back=front-s.bd;
- function face(rings,color,alpha=1){faces.push({rings,color,alpha})}
+ let side=0;
+ function face(rings,color,alpha=1){
+  if(side&&(plate||split)){
+   const dx=plate?-side*half/2:side*9;
+   const dy=plate?depth/2-s.front+(both?side*(depth+spacing)/2:0):0;
+   rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,y+dy,z]));
+  }
+  faces.push({rings,color,alpha});
+ }
  function prism(outer,z,height,color,holes=[],glass=false){
   if(height<=0)return;
   const loops=[outer,...holes],plane=h=>loops.map(path=>path.map(([x,y])=>[x,y,h]));
@@ -235,11 +294,28 @@ function geometry(){
  function block(x,y,z,w,d,h,col,glass=false){
   if(w>0&&d>0)prism(rounded(x,y,w,d),z,h,col,[],glass);
  }
+ // Extrude an X/Z profile along the direction of lid travel.
+ function profileSolid(path,y0,y1,color){
+  const end=y=>path.map(([x,z])=>[x,y,z]);
+  const left=end(y0),right=end(y1);
+  face([left],tint(color,.89));face([right],tint(color,.76));
+  path.forEach(([x,z],i)=>{
+   const j=(i+1)%path.length,dx=path[j][0]-x,dz=path[j][1]-z;
+   if(!dx&&!dz)return;
+   face([[left[i],left[j],right[j],right[i]]],tint(color,!dz?1:dx?.72:.82));
+  });
+ }
+ if(plate){
+  block(0,0,-2,plateSize,plateSize,2,'#345157');
+  for(let n=-120;n<=120;n+=20){
+   block(n,0,-.05,.25,256,.08,'#547176');block(0,n,-.05,256,.25,.08,'#547176');
+  }
+ }
  const edge=single?centre(focus):0;
  const bw=single?p:s.bw,lo=edge-bw/2,hi=edge+bw/2;
  const mounts=[];
  for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y]);
- if(visible.has('Board')){
+ if(!plate&&visible.has('Board')){
   if(section){
    let a=lo;
    for(const i of stations)for(const sign of [-1,1]){
@@ -258,14 +334,49 @@ function geometry(){
    prism(rounded(edge,(front+back)/2,bw,s.bd),-s.bt,s.bt,materials.Board,holes);
    for(const i of stations){
     const x=centre(i);
-    block(x,-46,.02,8,7,1.8,'#253539');
+    block(x,-47.6,0,3.1,3.1,s.chipH,'#253539');
     for(const dir of [-1,1]) for(let pin=-2;pin<=2;pin++)
-     block(x+dir*5,-46+pin*1.35,.04,2,.75,.7,'#d7c58c');
+     block(x+dir*2,-47.6+pin*.5,0,1.2,.3,.4,'#d7c58c');
+    for(const [dx,dy] of [[-6,39.85],[-4.9,39.85],[-6.7,41.65],[-4.3,41.65],
+     [-6,43.4],[-4.9,43.4],[2.2,43.4],[-2.3,43.4],[-4.3,45.2],[-6.7,45.2],
+     [2.85,45.2],[-1.67,45.2],[-6.1,48.95],[-4.9,48.95],[-7.23,48.95],[1.38,50.56],[-1.42,50.56]])
+     block(x+dx,-dy,0,1,.55,.55,'#dfbe89');
    }
-   if(!single)block(0,-52,0,18,8,5,'#213339');
+   if(!single){
+    block(.04,-57.09,0,Math.max(15.7,s.plugW),14.25,s.plugH,'#1a3037');
+    block(.04,-64.25,s.plugH*.18,13,.2,s.plugH*.64,'#43585a');
+    for(let n=-2;n<=2;n++)for(const dz of [.37,.63])
+     block(n*2.54,-64.4,s.plugH*dz,.65,.15,.65,'#efbd61');
+   }
   }
  }
+ if(!section&&visible.has('Cover')&&hood.valid){
+  for(const sign of [-1,1]){
+   if((plate&&!both&&sign===1)||(single&&sign!==Math.sign(centre(focus))))continue;
+   side=sign;
+   let path=hood.profile;
+   if(single){
+    // Clip the canopy at the station boundary without adding support there.
+    const outer=focus===0||focus===3;
+    const clip=[];
+    for(let i=0;i<path.length;i++){
+     const [a,b]=path[i],[c,d]=path[(i+1)%path.length];
+     if(outer?a>=p:a<=p)clip.push([a,b]);
+     if((a<p&&c>p)||(a>p&&c<p))clip.push([p,b+(d-b)*(p-a)/(c-a)]);
+    }
+    path=clip;
+   }
+   profileSolid(path.map(([x,z])=>[sign*x,z+zshift]),back,-s.back,materials.Cover);
+   // The rear inspection plane hides the skirt to expose the clearances.
+   const out=single&&(focus===1||focus===2)?p:hood.edge;
+   const inner=single&&(focus===0||focus===3)?p:s.access/2;
+   if(!rear)block(sign*(out+inner)/2,back-s.skin/2,zshift,out-inner,s.skin,hood.top,materials.Cover);
+  }
+ }
+ if(rear)return faces;
  for(const i of stations){
+  side=i<2?-1:1;
+  if(plate&&!both&&side===1)continue;
   const c=config(i),x=centre(i),z=zshift+c.h;
   const left=x-p/2-(i===0?c.end:0),right=x+p/2+(i===3?c.end:0);
   const a=-c.back,b=c.front;
@@ -302,19 +413,19 @@ function geometry(){
     prism(path,zshift,c.h,frame,holes);
    }
   }
-  const slot=c.lw/2+c.gap,guide=c.lt+c.lift,railZ=z+rise;
+  const slot=c.lw/2+c.gap,railZ=z;
   if(visible.has('Rails')){
    const len=section?.5:c.length,cy=section?-.25:(c.length-c.ld)/2;
-   if(!section||c.length>=c.ld/2)for(const side of [-1,1]){
-    block(x+side*(slot+c.web/2),cy,railZ,c.web,len,guide,materials.Rails);
-    block(x+side*(slot+(c.web-c.lip)/2),cy,railZ+guide,c.web+c.lip,len,c.cap,materials.Rails);
+   if(!section||c.length>=c.ld/2)for(const dir of [-1,1]){
+    const path=railProfile(c);
+    profileSolid(path.map(([u,v])=>[x+dir*(slot+u),railZ+v]),cy-len/2,cy+len/2,materials.Rails);
    }
    if(!section)block(x,-(c.ld+c.stop)/2,railZ,2*(slot+c.web),c.stop,c.stopH,materials.Rails);
   }
   const shifted=target<0||target===i;
   const pull=shifted?travel*c.ld:0;
-  if(visible.has('Lids')&&(!section||pull<=c.ld/2))
-   block(x,section?-.25:pull,z+rise*.50,c.lw,section?.5:c.ld,c.lt,materials.Lids,!section);
+  if(!plate&&visible.has('Lids')&&(!section||pull<=c.ld/2))
+   block(x,section?-.25:pull,z+(split?21:0),c.lw,section?.5:c.ld,c.lt,materials.Lids,!section);
  }
  return faces;
 }
@@ -422,18 +533,30 @@ function draw(){
 }
 
 function update(){
- const {warnings,half,depth}=inspect(),c=config(target);
+ const {warnings,half,depth}=inspect(),c=config(target),s=design.shared;
+ const {both,one}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
+ const fitText=both?'Both halves fit the 256 × 256 mm bed with an 8 mm gap.':one?'Print the halves separately on the 256 mm bed.':'Reduce frame size to fit the 256 mm bed.';
  $('#issues').className=warnings.length?'warn':'';
- $('#issues').innerHTML=warnings.length?'<b>Check dimensions</b><ul>'+warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>':'Basic fit checks pass · Each half fits the X1 Carbon bed.';
- $('#size').textContent='Each half  '+fmt(half)+' × '+fmt(depth)+' mm';
- $('#readout').innerHTML=(focus<0?'Four stations':('Chamber '+(focus+1)))+
+ $('#issues').innerHTML=warnings.length?'<b>Check dimensions</b><ul>'+warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>':fitText;
+ $('#size').textContent='2 parts · Each '+fmt(half)+' × '+fmt(depth)+' mm';
+ $('#buildNote').textContent=plate?'PCB side down · 45° roof recesses and integral lid guides. '+(both?'':'Left half shown. ')+
+  'Check the exclusion zone and brim in the slicer.':rear?
+  'Rear wall hidden · '+fmt(s.air)+' mm design allowance above components. X9 opening '+fmt(s.access)+' mm wide.':
+  'Two printed halves with built-in covers and guides · '+fmt(s.air)+' mm design clearance. Use Rear to inspect the cavities.';
+ $('#readout').innerHTML=plate?'X1 Carbon · Plate layout<span>'+(warnings.length?'Resolve dimension warnings before printing.':fitText)+'</span>':rear?
+  'Rear cutaway<span>'+(focus<0?'Assumed plug '+fmt(s.plugW)+' × '+fmt(s.plugH)+' mm':'Station '+(focus+1)+' · X9 hidden')+' · Cover height '+fmt(hood.top)+' mm</span>':
+  (focus<0?'Four stations':('Chamber '+(focus+1)))+
   (mode==='Section'?' · Centre section':exploded?' · Exploded':'')+
   '<span>'+ (focus<0&&target<0?'Shared':('Chamber '+((target>=0?target:focus)+1)))+' opening   '+fmt(c.w)+' × '+fmt(c.d)+' × '+fmt(c.h)+' mm</span>';
- $('#derived').textContent='Track width '+fmt(c.lw+2*c.gap)+' mm · Slot height '+fmt(c.lt+c.lift)+' mm · Rail top '+fmt(c.h+c.lt+c.lift+c.cap)+' mm above PCB.';
+ $('#derived').textContent='Track width '+fmt(c.lw+2*c.gap)+' mm · Minimum slot height '+fmt(c.lt+c.lift)+' mm · Rail top '+fmt(c.h+c.lt+c.lift+c.lip+c.cap)+' mm above PCB.';
  $('#travel').textContent=target<0?Math.round(travel*100)+'%':fmt(travel*c.ld)+' mm';
  $('#slide').previousElementSibling.textContent=target<0?'Slide lids':'Slide lid '+(target+1);
  $('#slide').value=Math.round(travel*100);
  $('#focus').value=focus;
+ $('#focus').disabled=plate;
+ $('#slide').parentElement.classList.toggle('hidden',plate||rear);
+ $('#layers').classList.toggle('hidden',plate);
+ for(const label of $$('#layers label'))label.classList.toggle('hidden',rear&&!['Board','Cover'].includes(label.textContent));
  $('#gesture').textContent=mode==='3D'?'Drag to rotate · Shift-drag to pan':'Drag to pan · Fit to centre';
  $('#explode').setAttribute('aria-pressed',exploded);
  for(const b of $$('#views button'))b.setAttribute('aria-pressed',b.dataset.view===mode);
@@ -454,7 +577,7 @@ function sync(except){
   b.classList.toggle('changed',i>=0&&Object.keys(design.overrides[i]).length>0);
  }
  $('#scopeHint').textContent=target<0?'Edits apply to linked dimensions. Select a number to override one chamber.':
-  'Chamber '+(target+1)+' · '+count+(count===1?' override. ':' overrides. ')+'Frame and board stay shared.';
+  'Chamber '+(target+1)+' · '+count+(count===1?' override. ':' overrides. ')+'Cover, frame and board stay shared.';
  $('#relink').hidden=!count;
  update();
 }
@@ -510,8 +633,13 @@ function fit(){zoom=1;panX=panY=0;redraw()}
 function view(next){
  mode=next;
  if(mode!=='3D')exploded=false;
- yaw=mode==='3D'?-.25:0;tilt=mode==='3D'?1:mode==='Top'?Math.PI/2:0;
- fit();update();
+ if(mode==='Plate'||mode==='Rear'){
+  focus=-1;
+  for(const el of $$('#layers input'))if(!el.checked)el.click();
+ }
+ yaw=mode==='3D'?-.25:mode==='Rear'?Math.PI:0;
+ tilt=mode==='3D'?1:['Top','Plate'].includes(mode)?Math.PI/2:0;
+ fit();sync();
 }
 $('#focus').onchange=e=>{focus=target=+e.target.value;fit();sync()};
 $('#slide').oninput=e=>{travel=+e.target.value/100;update()};

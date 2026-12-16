@@ -16,7 +16,49 @@ const path=require('node:path');
    await page.press('#n_'+k,'Enter');
   };
   const scope=i=>page.click('#targets [data-id="'+i+'"]');
-  assert.deepEqual(await value('inspect()'),{warnings:[],half:185,depth:78});
+  assert.deepEqual(await value('inspect()'),{warnings:[],half:185,depth:106.817});
+  assert.equal(await value('footprint(design.shared).both'),true);
+  const hood=await value('canopy(design.shared)');
+  assert.equal(hood.top,26);
+  assert.equal(hood.entry,12);
+  // All non-vertical underside runs of the roof and rails rise at 45 degrees.
+  const slope=(a,b)=>Math.abs((b[1]-a[1])/(b[0]-a[0]));
+  for(let i=1;i<hood.profile.length-2;i++){
+   const a=hood.profile[i-1],b=hood.profile[i];
+   if(a[0]!==b[0]&&a[1]+b[1]>0)assert.ok(Math.abs(slope(a,b)-1)<1e-8);
+  }
+  const rail=await value('railProfile(config(0))');
+  assert.ok(Math.abs(slope(rail[4],rail[5])-1)<1e-8);
+  for(const x of [45,135]){
+   assert.ok(hood.cells.some(([a,b])=>a<=x-9.9&&b>=x+9.9));
+  }
+  assert.equal(await value(`(()=>{
+   const old=fresh();old.version=1;
+   for(const [k] of groups[3][1])delete old.shared[k];
+   return validate(old).shared.air;
+  })()`),2);
+  await page.click('[data-view=Rear]');
+  assert.match(await page.innerText('#readout'),/26 mm/);
+  await page.locator('summary').filter({hasText:'Electronics cover'}).click();
+  await change('plugW',25);
+  assert.match(await page.innerText('#issues'),/Widen the cable/);
+  await change('plugW',18);await change('plugH',13);
+  assert.equal(await value('canopy(design.shared).top'),29);
+  await page.click('#reset');
+  await page.click('[data-view=Plate]');
+  const bounds=await value(`(()=>{
+   const pts=geometry().filter(f=>f.color!=='#547176'&&f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
+   return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))]);
+  })()`);
+  assert.deepEqual(bounds[0],[-92.5,92.5]);
+  assert.ok(Math.abs(bounds[1][0]+110.817)<1e-6&&Math.abs(bounds[1][1]-110.817)<1e-6);
+  assert.equal(bounds[2][0],0);
+  assert.ok(Math.abs(bounds[2][1]-29.8)<1e-6);
+  await value('design.shared.bd=130;update()');
+  assert.match(await page.innerText('#issues'),/separately/);
+  await value('design.shared.pitch=130;update()');
+  assert.match(await page.innerText('#issues'),/exceeds/);
+  await page.click('#reset');
   assert.equal(await page.locator('.field button:visible').count(),0);
   const initial=await value('draw();canvas.toDataURL()');
   await change('h',24);
@@ -53,7 +95,7 @@ const path=require('node:path');
    }
    design.shared[k]=v;
   }
-  for(const name of ['Top','Section','3D']){view(name);draw()}
+  for(const name of ['Top','Section','Rear','Plate','3D']){view(name);draw()}
   for(const n of [3,4]){
    for(const f of fields)design.shared[f[0]]=f[n];
    if(!inspect().warnings.length)throw Error('Missing range warnings');
