@@ -32,7 +32,7 @@ canvas{display:block;width:100%;height:440px;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 .tools{position:absolute;right:10px;bottom:10px;gap:4px}
 .tools button{min-width:33px;color:#153837;background:#fff;border:1px solid #c3d4d1;font-weight:600}
-#readout{position:absolute;top:12px;left:14px;pointer-events:none;color:#264648;font-size:13px;font-weight:600}
+#readout{position:absolute;top:6px;left:7px;pointer-events:none;color:#264648;font-size:13px;font-weight:600;background:#edf2f1f5;padding:5px 7px;border-radius:5px}
 #readout span{display:block;color:#4a6565;font-size:12px;font-weight:400}
 .legend{gap:14px;margin:12px 0}
 .legend label{display:flex;align-items:center;gap:4px;cursor:pointer}
@@ -89,7 +89,7 @@ summary small{float:right;font-weight:400}
 <div id="message" role="status"></div>
 <main>
 <section id="viewer" aria-label="Model preview">
-<nav><div class="group" id="views"><button data-view="3D">3D</button><button data-view="Top">Top</button><button data-view="Section">Section</button><button data-view="Rear">Rear</button><button data-view="Plate">Plate</button></div>
+<nav><div class="group" id="views"><button data-view="3D">3D</button><button data-view="Top">Top</button><button data-view="Joint">Joint</button><button data-view="Section">Section</button><button data-view="Rear">Rear</button><button data-view="Plate">Plate</button></div>
 <div class="row"><button id="explode" aria-pressed="false">Explode</button><select id="focus" aria-label="Show assembly or a single station"><option value="-1">Full board</option><option value="0">Chamber 1</option><option value="1">Chamber 2</option><option value="2">Chamber 3</option><option value="3">Chamber 4</option></select></div></nav>
 <div id="scene">
 <canvas aria-label="3D assembly. Drag to rotate, use arrow keys to orbit or use the view buttons." tabindex="0"></canvas>
@@ -110,7 +110,7 @@ summary small{float:right;font-weight:400}
 <p class="hint" id="derived"></p>
 </aside>
 </main>
-<footer class="foot">Concept · PCB floor · Verify the height and width of X9 with its plug fitted. Support-free geometry is subject to slicing and a test print.</footer>
+<footer class="foot">Verify X9 with its plug fitted. Use insulated hardware at the square copper pads. Test the joint before printing both halves.</footer>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -121,11 +121,11 @@ const groups=[
  ['Chamber',[
   ['w','Inside width',71.7,20,115,.1],['d','Inside depth',61.7,15,115,.1],
   ['h','Clear height',22,4,90,.1],['r','Corner radius',9,0,45,.1],
-  ['grip','Grip width',16,0,45,.5],['cut','Grip depth',8,0,20,.1]]],
+  ['grip','Grip width',24,0,45,.5],['cut','Grip depth',8,0,20,.1]]],
  ['Acrylic lid',[
   ['lw','Width',75,20,125,.1],['ld','Depth',70,20,135,.1],['lt','Thickness',3,.5,10,.1]]],
  ['Rails & stop',[
-  ['gap','Side gap',.3,0,2,.05],['lift','Top gap',.4,0,3,.05],['web','Rail base width',4,1,10,.1],
+  ['gap','Side gap',.3,0,2,.05],['lift','Top gap',.4,0,3,.05],['web','Rail base width',2.6,1,10,.1],
   ['lip','Lip overlap',2.4,.2,9,.1],['cap','Lip thickness',2, .5,6,.1],['length','Rail length',70,10,135,.1],
   ['stop','Stop depth',2.5,1,12,.1],['stopH','Stop height',3.4,.5,12,.1]]],
  ['Electronics cover',[
@@ -135,7 +135,7 @@ const groups=[
   ['rib','Rib width',2,1.2,3,.1]]],
  ['Frame halves',[
   ['end','End margin',5,0,25,.1],['back','Rear wall reach',37.5,15,85,.1],['front','Front extent',40.5,15,85,.1],
-  ['bore','Screw bore Ø',3.4,1,8,.1]]],
+  ['bore','Screw bore Ø',3.4,1,8,.1],['seam','Joint gap',.3,.15,.6,.05]]],
  ['Board & holes',[
   ['bw','PCB width',364,180,560,.1],['bd','PCB depth',101.317,50,195,.001],
   ['bt','PCB thickness',1.6,.4,6,.1],['pitch','Station pitch',90,45,135,.1],
@@ -144,7 +144,7 @@ const groups=[
 ];
 const fields=groups.flatMap(g=>g[1]), local=groups.slice(0,3).flatMap(g=>g[1].map(f=>f[0]));
 const defaults=Object.fromEntries(fields.map(([k,,v])=>[k,v]));
-const fresh=()=>({version:2,shared:{...defaults},overrides:ids.map(()=>({}))});
+const fresh=()=>({version:3,shared:{...defaults},overrides:ids.map(()=>({}))});
 let design=fresh(),target=-1,focus=-1,mode='3D',exploded=false,travel=0;
 let yaw=-.25,tilt=1,zoom=1,panX=0,panY=0;
 const config=i=>({...design.shared,...design.overrides[i]});
@@ -156,13 +156,14 @@ function checkpoint(){
  $('#undo').disabled=false;
 }
 function validate(obj){
- if(![1,2].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
+ if(![1,2,3].includes(obj?.version)||!Array.isArray(obj.overrides)||obj.overrides.length!==4)throw Error();
  const result=fresh();
  for(const [i,source] of [obj.shared,...obj.overrides].entries()){
   if(!source||typeof source!=='object'||Array.isArray(source))throw Error();
   if(i && Object.keys(source).some(k=>!local.includes(k)))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(obj.version<3&&k==='seam')continue;
    if(obj.version===1&&!i&&groups[3][1].some(f=>f[0]===k)&&!Object.hasOwn(source,k))continue;
    const n=source[k];
    if(!Number.isFinite(n)||n<min||n>max)throw Error();
@@ -179,19 +180,50 @@ function canopy(s){
  const extent=s.bd-s.offset;
  const cells=[[0,t],[t+r,p/2-10-r],[p/2-10,p/2+10],
   [p/2+10+r,p-r],[p,1.5*p-10-r],[1.5*p-10,1.5*p+10],
-  [1.5*p+10+r,2*p-15-r],[2*p-15,edge-r]];
+  [1.5*p+10+r,2*p-15-r]];
  const valid=cells.every(([a,b])=>b>a)&&extent>s.back;
  const base=s.chipH+s.air,entry=Math.max(s.plugH,s.chipH)+s.air;
  const top=s.skin+Math.max(entry+t,...cells.slice(1).map(([a,b])=>base+(b-a)/2));
- const profile=[[0,entry+t],[t,entry],[t,0]];
+ const profile=[[s.seam/2,entry+t-s.seam/2],[t,entry],[t,0]];
  for(const [a,b] of cells.slice(1))profile.push([a,0],[a,base],[(a+b)/2,base+(b-a)/2],[b,base],[b,0]);
- profile.push([edge,0],[edge,top],[0,top]);
- return {extent,edge,valid,profile,top,cells,entry};
+ const pad=2*p-15;
+ profile.push([pad,0],[pad,top],[s.seam/2,top]);
+ return {extent,edge,pad,valid,profile,top,cells,entry};
+}
+// XY centreline from the cable edge to the grips. The flared keys slide
+// together along Z. Offset both outlines normal to the sloping flanks.
+const reach=4.15;
+function joint(s,side){
+ const t=reach;
+ const spine=[[t,-s.back],[t,-26],[0,-21],[0,-13.2],[t,-15.65],
+  [t,-4.35],[0,-6.8],[0,6.8],[-t,4.35],[-t,15.65],[0,13.2],
+  [0,21],[-t,26],[-t,s.front]];
+ const unit=([x,y])=>{const len=Math.hypot(x,y)||1;return [x/len,y/len]};
+ const normal=([x,y],[a,b])=>unit([b-y,x-a]);
+ const path=[spine[0]];
+ for(let i=1;i<spine.length-1;i++){
+  const [x,y]=spine[i],a=spine[i-1],b=spine[i+1];
+  const u=unit([a[0]-x,a[1]-y]),v=unit([b[0]-x,b[1]-y]);
+  for(let n=0;n<=8;n++){
+   const k=n/8;
+   path.push([x+.94*(u[0]*(1-k)**2+v[0]*k*k),y+.94*(u[1]*(1-k)**2+v[1]*k*k)]);
+  }
+ }
+ path.push(spine.at(-1));
+ return path.map((p,i)=>{
+  const a=normal(path[Math.max(0,i-1)],p),b=normal(p,path[Math.min(path.length-1,i+1)]);
+  const d=side*s.seam/2/(1+a[0]*b[0]+a[1]*b[1]);
+  return [p[0]+(a[0]+b[0])*d,p[1]+(a[1]+b[1])*d];
+ });
+}
+function rearMounts(s,side){
+ return [[side*(s.bw/2-5),s.offset-s.bd+10,3.2],
+         [side*(s.bw/2-1.9001),s.offset-s.bd+2,3]];
 }
 const plateSize=256,spacing=8;
 function footprint(s){
  const hood=canopy(s);
- const half=2*s.pitch+s.end,depth=s.front+Math.max(s.back,hood.extent+s.skin);
+ const half=2*s.pitch+s.end+reach-s.seam/2,depth=s.front+Math.max(s.back,hood.extent+s.skin);
  const one=Math.max(half,depth)<=plateSize;
  const both=one&&2*depth+spacing<=plateSize;
  return {half,depth,one,both};
@@ -208,7 +240,10 @@ function inspect(){
  if(s.plugW<15.7)warnings.push('X9 alone occupies about 15.7 mm. Check the plug width.');
  if(hood.extent<64.25)warnings.push('PCB rear edge falls short of the connector footprint.');
  if(hood.edge<s.bw/2)warnings.push('The cover is narrower than the PCB.');
- if(s.end-s.rib<1.6)warnings.push('Outer cover rib may overlap a rear board hole.');
+ if(rearMounts(s,1).some(([x,y])=>x<hood.pad+3.3||x>hood.edge-3.3||y>-s.back-3.3))
+  warnings.push('Rear mounts need more room on the end pads.');
+ if(s.rows<61||Math.min(s.front,s.back)<28||s.bore>4.5)
+  warnings.push('The centre bores need more material around the joint.');
  if(s.bw<4*s.pitch+s.hole || Math.min(s.offset,s.bd-s.offset)<(s.rows+s.hole)/2)
   warnings.push('Mount holes extend past the PCB. Check pitch, row span and board size.');
  if(s.end<s.bore/2 || Math.min(s.front,s.back)<(s.rows+s.bore)/2)
@@ -217,6 +252,8 @@ function inspect(){
  if(s.rows<=s.bore||s.span<=s.port)warnings.push('Adjacent holes overlap.');
  for(const i of ids){
   const c=config(i),msg=[],slot=c.lw/2+c.gap, wall=slot+c.web;
+  if((i===1||i===2)&&Math.max(wall,c.w/2+1)>c.pitch/2-reach-c.seam/2-.1)
+   msg.push('narrow the rail base or opening to clear the dovetails');
   if(c.h<Math.max(s.chipH,s.plugH)+s.air)msg.push('check cover attachment at this wall height');
   if(c.r>Math.min(c.w,c.d)/2)msg.push('radius clipped to fit');
   if(c.w>=c.pitch-2 || c.d/2+1>Math.min(c.front-c.cut*(c.grip>0),c.back))msg.push('opening leaves too little wall');
@@ -257,7 +294,20 @@ function rounded(x,y,w,d,r=0){
 const circle=(x,y,d)=>rounded(x,y,d,d,d/2);
 function railProfile(c){
  const guide=c.lt+c.lift,peak=guide+c.lip+c.cap;
- return [[0,0],[c.web,0],[c.web,peak],[-c.lip,peak],[-c.lip,guide+c.lip],[0,guide]];
+ const bevel=Math.min(.7,c.cap*.55,c.web/2,c.lip/2);
+ return [[0,0],[c.web,0],[c.web,peak-bevel],[c.web-bevel,peak],
+  [-c.lip+bevel,peak],[-c.lip,peak-bevel],[-c.lip,guide+c.lip],[0,guide]];
+}
+// Station numbers use thick, closed outlines to survive a 0.4 mm nozzle.
+function badge(i,x,y){
+ const glyphs=[
+  [[-2.2,-2.3],[.2,-4],[1.2,-4],[1.2,2.8],[2.5,2.8],[2.5,4],[-2.2,4],[-2.2,2.8],[-.2,2.8],[-.2,-2.2],[-1.5,-1.3]],
+  [[-2.7,-2.4],[-1.4,-4],[1.3,-4],[2.7,-2.6],[2.7,-.9],[-1,2.7],[2.8,2.7],[2.8,4],[-2.7,4],[-2.7,2.5],[1.3,-1.4],[1.3,-2.1],[.7,-2.7],[-.8,-2.7],[-1.7,-1.6]],
+  [[-2.6,-4],[1.4,-4],[2.7,-2.7],[2.7,-1.1],[1.7,0],[2.7,1],[2.7,2.7],[1.4,4],[-2.6,4],[-2.6,2.7],[.9,2.7],[1.3,2.3],[1.3,1.3],[.7,.65],[-1.4,.65],[-1.4,-.65],[.7,-.65],[1.3,-1.3],[1.3,-2.3],[.9,-2.7],[-2.6,-2.7]],
+  [[-.3,-4],[1.2,-4],[-1.6,1],[.8,1],[.8,-1.5],[2.15,-1.5],[2.15,1],[3,1],[3,2.3],[2.15,2.3],[2.15,4],[.8,4],[.8,2.3],[-3,2.3],[-3,.9]]
+ ];
+ const hex=r=>Array.from({length:6},(_,n)=>[x+r*Math.cos(n*Math.PI/3),y+r*Math.sin(n*Math.PI/3)]);
+ return [[hex(8.7),hex(7.5)],[glyphs[i].map(([u,v])=>[x+u,y+v])]];
 }
 function geometry(solids=null){
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
@@ -270,11 +320,16 @@ function geometry(solids=null){
  let side=0;
  function face(rings,color,alpha=1){
   if(side&&(plate||split)){
-   const dx=plate?-side*half/2:side*9;
+   const dx=plate?-side*(hood.edge-half/2):side*9;
    const dy=plate?depth/2-s.front+(both?side*(depth+spacing)/2:0):0;
    rings=rings.map(path=>path.map(([x,y,z])=>[x+dx,y+dy,z]));
   }
   faces.push({rings,color,alpha});
+ }
+ function seat(x,y,z){
+  if(solids)return;
+  const loops=[circle(x,y,6.2),circle(x,y,s.bore)];
+  face(loops.map(path=>path.map(([u,v])=>[u,v,z+.01])),'#806f57');
  }
  function prism(outer,z,height,color,holes=[],glass=false){
   if(height<=0)return;
@@ -316,7 +371,8 @@ function geometry(solids=null){
  const edge=single?centre(focus):0;
  const bw=single?p:s.bw,lo=edge-bw/2,hi=edge+bw/2;
  const mounts=[];
- for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y]);
+ for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y,s.hole]);
+ for(const sign of [-1,1])mounts.push(...rearMounts(s,sign));
  if(!plate&&visible.has('Board')){
   if(section){
    let a=lo;
@@ -327,7 +383,7 @@ function geometry(solids=null){
    }
    block((a+hi)/2,-.25,-s.bt,hi-a,.5,s.bt,materials.Board);
   }else{
-   const holes=mounts.filter(([x,y])=>x>=lo&&x<=hi&&y>=back&&y<=front).map(([x,y])=>circle(x,y,s.hole));
+   const holes=mounts.filter(([x,y])=>x>=lo&&x<=hi&&y>=back&&y<=front).map(([x,y,d])=>circle(x,y,d));
    for(const i of stations)for(const sign of [-1,1]){
     const x=centre(i)+sign*s.span/2;
     holes.push(circle(x,0,s.port));
@@ -370,9 +426,28 @@ function geometry(solids=null){
    }
    profileSolid(path.map(([x,z])=>[sign*x,z+zshift]),back,-s.back,materials.Cover);
    // The rear inspection plane hides the skirt to expose the clearances.
-   const out=single&&(focus===1||focus===2)?p:hood.edge;
+   const out=single&&(focus===1||focus===2)?p:hood.pad;
    const inner=single&&(focus===0||focus===3)?p:s.access/2;
    if(!rear)block(sign*(out+inner)/2,back-s.skin/2,zshift,out-inner,s.skin,hood.top,materials.Cover);
+   if(!single||focus===0||focus===3){
+    const r=4,y=back-s.skin;
+    const points=[[hood.pad,y],[hood.edge-r,y]];
+    for(let n=1;n<=12;n++){
+     const a=n*Math.PI/24;
+     points.push([hood.edge-r+r*Math.sin(a),y+r-r*Math.cos(a)]);
+    }
+    points.push([hood.edge,-s.back],[hood.pad,-s.back]);
+    prism(points.map(([x,v])=>[sign*x,v]),zshift,hood.top,materials.Cover,
+     rearMounts(s,sign).map(([x,v])=>circle(x,v,s.bore)));
+    if(!rear)for(const [x,v] of rearMounts(s,sign))seat(x,v,zshift+hood.top);
+   }
+   if(!rear)for(const i of stations.filter(j=>Math.sign(centre(j))===sign)){
+    const z=zshift+hood.top;
+    for(const [outer,...holes] of badge(i,centre(i),(back-s.back)/2)){
+     if(solids)solids.push({side,axis:'z',start:z-.6,length:1,outer,holes,cut:true});
+     face([outer,...holes].map(loop=>loop.map(([x,y])=>[x,y,z+.01])),'#675d4c');
+    }
+   }
   }
  }
  if(rear)return faces;
@@ -382,7 +457,7 @@ function geometry(solids=null){
   const c=config(i),x=centre(i),z=zshift+c.h;
   const left=x-p/2-(i===0?c.end:0),right=x+p/2+(i===3?c.end:0);
   const a=-c.back,b=c.front;
-  const frame=(target===i)?'#e5b56d':materials.Frame;
+  const frame=mode==='Joint'?(i<2?'#77b9ae':'#e6bb76'):(target===i)?'#e5b56d':materials.Frame;
   if(visible.has('Frame')){
    if(section){
     const l=x-c.w/2,r=x+c.w/2;
@@ -390,7 +465,8 @@ function geometry(solids=null){
     block((right+r)/2,-.25,zshift,right-r,.5,c.h,frame);
    }else{
     // Edge bores are semicircles shared by adjoining stations.
-    const path=[[left,a],[right,a]];
+    const seam=joint(c,side);
+    const path=[i===2?seam[0]:[left,a],i===1?seam[0]:[right,a]];
     function edgeBores(at,dir,ys){
      for(const y of ys){
       if(Math.abs(y)+c.bore/2>Math.min(c.back,c.front))continue;
@@ -401,18 +477,36 @@ function geometry(solids=null){
      }
     }
     const holes=[];
-    if(i<3)edgeBores(right,1,[-c.rows/2,c.rows/2]);
-    path.push([right,b]);
+    if(i===0||i===2)edgeBores(right,1,[-c.rows/2,c.rows/2]);
+    if(i===1){
+     path.push(...seam.slice(1));
+     holes.push(circle(0,-c.rows/2,c.bore));
+    }else if(i===3){
+     for(let j=0;j<=16;j++){
+      const t=j*Math.PI/32;
+      path.push([right-5+5*Math.cos(t),b-5+5*Math.sin(t)]);
+     }
+    }else path.push([right,b]);
     if(c.grip&&c.cut){
      const u=c.grip/2;
-     for(let j=0;j<=24;j++)path.push([x+u*Math.cos(j*Math.PI/24),b-c.cut*Math.sin(j*Math.PI/24)]);
+     for(let j=0;j<=48;j++)path.push([x+u*(1-j/24),b-c.cut*Math.sin(j*Math.PI/48)**2]);
     }
-    path.push([left,b]);
-    if(i>0)edgeBores(left,-1,[c.rows/2,-c.rows/2]);
+    if(i===2){
+     path.push(...seam.slice(1).reverse());
+     holes.push(circle(0,c.rows/2,c.bore));
+    }else if(i===0){
+     for(let j=0;j<=16;j++){
+      const t=j*Math.PI/32;
+      path.push([left+5-5*Math.sin(t),b-5+5*Math.cos(t)]);
+     }
+    }else path.push([left,b]);
+    if(i===1||i===3)edgeBores(left,-1,[c.rows/2,-c.rows/2]);
     if(i===0||i===3)for(const y of [-c.rows/2,c.rows/2])
      holes.push(circle(x+(i===0?-1:1)*p/2,y,c.bore));
     holes.push(rounded(x,0,c.w,c.d,c.r));
     prism(path,zshift,c.h,frame,holes);
+    for(const y of [-s.rows/2,s.rows/2])seat(x+side*p/2,y,z);
+    if(i===1||i===2)seat(0,side*s.rows/2,z);
    }
   }
   const slot=c.lw/2+c.gap,railZ=z;
@@ -456,6 +550,9 @@ function draw(){
   return [X,V,Y*ct+z*st];
  }
  for(const f of faces)f.rings=f.rings.map(loop=>loop.map(transform));
+ if(mode==='Joint'){
+  x0=-34;x1=34;y0=-design.shared.back;y1=design.shared.front;
+ }
  const unit=zoom*Math.min((w-34*scale)/Math.max(x1-x0,1),(h-110*scale)/Math.max(y1-y0,1));
  const ox=w/2-(x0+x1)*unit/2+panX*scale,oy=h/2-(y0+y1)*unit/2+panY*scale;
  const depth=new Float32Array(w*h).fill(-Infinity),im=bc.createImageData(w,h),pixels=im.data;
@@ -518,7 +615,19 @@ function draw(){
  }
  if(!faces.length){
   ctx.fillStyle='#455f62';ctx.textAlign='center';ctx.font='14px sans-serif';ctx.fillText('Select a layer to show it',W/2,H/2);
- }else if(mode==='Top'||section){
+ }else if(mode==='Joint'){
+  ctx.font='600 12px sans-serif';ctx.textBaseline='middle';
+  for(const sign of [-1,1]){
+   const cy=(oy+sign*design.shared.rows*unit/2)/scale;
+   const cx=ox/scale,lead=sign*Math.max(18,unit*5/scale);
+   const label=sign<0?'Left · rear':'Right · front';
+   ctx.textAlign=sign<0?'right':'left';
+   const width=ctx.measureText(label).width+14;
+   ctx.fillStyle='#153e40';ctx.fillRect(cx+lead,cy-12,sign*width,24);
+   ctx.fillStyle='white';ctx.fillText(label,cx+lead+sign*7,cy+1);
+   ctx.beginPath();ctx.moveTo(cx+lead,cy);ctx.lineTo(cx+sign*unit*1.7/scale,cy);ctx.stroke();
+  }
+ }else if(section||(mode==='Top'&&!visible.has('Cover'))){
   const list=focus<0?ids:[focus];
   for(const i of list){
    const c=config(i),x=(ox+(i-1.5)*c.pitch*unit)/scale;
@@ -541,11 +650,12 @@ function update(){
  $('#issues').className=warnings.length?'warn':'';
  $('#issues').innerHTML=warnings.length?'<b>Check dimensions</b><ul>'+warnings.map(w=>'<li>'+w+'</li>').join('')+'</ul>':fitText;
  $('#size').textContent='2 parts · Each '+fmt(half)+' × '+fmt(depth)+' mm';
- $('#buildNote').textContent=plate?'PCB side down · 45° roof recesses and integral lid guides. '+(both?'':'Left half shown. ')+
+ $('#buildNote').textContent=mode==='Joint'?'Lower the right half vertically onto the left. The opposing dovetails resist sideways separation. Fit the screws to secure both halves.':
+  plate?'PCB side down · 45° roof recesses and integral lid guides. '+(both?'':'Left half shown. ')+
   'Check the exclusion zone and brim in the slicer.':rear?
   'Rear wall hidden · '+fmt(s.air)+' mm design allowance above components. X9 opening '+fmt(s.access)+' mm wide.':
-  'Two printed halves with built-in covers and guides · '+fmt(s.air)+' mm design clearance. Use Rear to inspect the cavities.';
- $('#readout').innerHTML=plate?'X1 Carbon · Plate layout<span>'+(warnings.length?'Resolve dimension warnings before printing.':fitText)+'</span>':rear?
+  'Two interlocking halves · 7 mounting positions each. Select Joint to inspect the centre seam.';
+ $('#readout').innerHTML=mode==='Joint'?'Centre joint · top view<span>Opposing dovetails · '+fmt(s.seam)+' mm gap</span>':plate?'X1 Carbon · Plate layout<span>'+(warnings.length?'Resolve dimension warnings before printing.':fitText)+'</span>':rear?
   'Rear cutaway<span>'+(focus<0?'Assumed plug '+fmt(s.plugW)+' × '+fmt(s.plugH)+' mm':'Station '+(focus+1)+' · X9 hidden')+' · Cover height '+fmt(hood.top)+' mm</span>':
   (focus<0?'Four stations':('Chamber '+(focus+1)))+
   (mode==='Section'?' · Centre section':exploded?' · Exploded':'')+
@@ -555,9 +665,9 @@ function update(){
  $('#slide').previousElementSibling.textContent=target<0?'Slide lids':'Slide lid '+(target+1);
  $('#slide').value=Math.round(travel*100);
  $('#focus').value=focus;
- $('#focus').disabled=plate;
- $('#slide').parentElement.classList.toggle('hidden',plate||rear);
- $('#layers').classList.toggle('hidden',plate);
+ $('#focus').disabled=plate||mode==='Joint';
+ $('#slide').parentElement.classList.toggle('hidden',plate||rear||mode==='Joint');
+ $('#layers').classList.toggle('hidden',plate||mode==='Joint');
  for(const label of $$('#layers label'))label.classList.toggle('hidden',rear&&!['Board','Cover'].includes(label.textContent));
  $('#gesture').textContent=mode==='3D'?'Drag to rotate · Shift-drag to pan':'Drag to pan · Fit to centre';
  $('#explode').setAttribute('aria-pressed',exploded);
@@ -635,12 +745,12 @@ function fit(){zoom=1;panX=panY=0;redraw()}
 function view(next){
  mode=next;
  if(mode!=='3D')exploded=false;
- if(mode==='Plate'||mode==='Rear'){
+ if(['Plate','Rear','Joint'].includes(mode)){
   focus=-1;
   for(const el of $$('#layers input'))if(!el.checked)el.click();
  }
  yaw=mode==='3D'?-.25:mode==='Rear'?Math.PI:0;
- tilt=mode==='3D'?1:['Top','Plate'].includes(mode)?Math.PI/2:0;
+ tilt=mode==='3D'?1:['Top','Plate','Joint'].includes(mode)?Math.PI/2:0;
  fit();sync();
 }
 $('#focus').onchange=e=>{focus=target=+e.target.value;fit();sync()};

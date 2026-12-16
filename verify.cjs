@@ -16,7 +16,15 @@ const path=require('node:path');
    await page.press('#n_'+k,'Enter');
   };
   const scope=i=>page.click('#targets [data-id="'+i+'"]');
-  assert.deepEqual(await value('inspect()'),{warnings:[],half:185,depth:106.817});
+  assert.deepEqual(await value('inspect()'),{warnings:[],half:189,depth:106.817});
+  assert.deepEqual(await value('[-1,1].map(side=>rearMounts(design.shared,side).map(p=>p.map(fmt)))'),
+   [[['-177','-54.317','3.2'],['-180.1','-62.317','3']],[['177','-54.317','3.2'],['180.1','-62.317','3']]]);
+  assert.deepEqual(await value('[-1,1].map(side=>{const path=joint(design.shared,side); return [path[0][0],path.at(-1)[0]].map(fmt)})'),
+   [['4','-4.3'],['4.3','-4']]);
+  await page.click('[data-view=Joint]');
+  assert.match(await page.innerText('#readout'),/0.3 mm gap/);
+  assert.equal(await page.isDisabled('#focus'),true);
+  await page.click('[data-view="3D"]');
   assert.equal(await value('footprint(design.shared).both'),true);
   const hood=await value('canopy(design.shared)');
   assert.equal(hood.top,28);
@@ -28,7 +36,7 @@ const path=require('node:path');
    if(a[0]!==b[0]&&a[1]+b[1]>0)assert.ok(Math.abs(slope(a,b)-1)<1e-8);
   }
   const rail=await value('railProfile(config(0))');
-  assert.ok(Math.abs(slope(rail[4],rail[5])-1)<1e-8);
+  assert.ok(Math.abs(slope(rail.at(-2),rail.at(-1))-1)<1e-8);
   for(const x of [45,135]){
    assert.ok(hood.cells.some(([a,b])=>a<=x-9.9&&b>=x+9.9));
   }
@@ -50,7 +58,7 @@ const path=require('node:path');
    const pts=geometry().filter(f=>f.color!=='#547176'&&f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
    return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))]);
   })()`);
-  assert.deepEqual(bounds[0],[-92.5,92.5]);
+  assert.deepEqual(bounds[0],[-94.5,94.5]);
   assert.ok(Math.abs(bounds[1][0]+110.817)<1e-6&&Math.abs(bounds[1][1]-110.817)<1e-6);
   assert.equal(bounds[2][0],0);
   assert.ok(Math.abs(bounds[2][1]-29.8)<1e-6);
@@ -95,7 +103,7 @@ const path=require('node:path');
    }
    design.shared[k]=v;
   }
-  for(const name of ['Top','Section','Rear','Plate','3D']){view(name);draw()}
+  for(const name of ['Top','Joint','Section','Rear','Plate','3D']){view(name);draw()}
   for(const n of [3,4]){
    for(const f of fields)design.shared[f[0]]=f[n];
    if(!inspect().warnings.length)throw Error('Missing range warnings');
