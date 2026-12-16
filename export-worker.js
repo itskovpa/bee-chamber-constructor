@@ -5,8 +5,8 @@ import {assembleWire,basicFaceExtrusion,exportSTEP,loft,makeBox,
   makeCylinder,makeFace,makeLine,makeThreePointArc,measureVolume,setOC,Vector} from 'replicad';
 import {zipSync,strToU8} from 'fflate';
 
-const names={base:'Base',top:'Rail top',numbers:'Number strip'};
-const colors={base:'#d3c4a4',top:'#526b81',numbers:'#b7aa8d'};
+const names={base:'Base',top:'Rail top'};
+const colors={base:'#d3c4a4',top:'#526b81'};
 const close=(a,b)=>Math.abs(a-b)<1e-7;
 let oc;
 let stage='Loading CAD engine';
@@ -95,14 +95,12 @@ async function generate(job){
       for(const group of ['base','top']){
         const id=group+'-'+suffix;
         if(!['parts','kit','assembly',id].includes(pick))continue;
-        const bodies=(group==='base'?['base']:['top','numbers']).map(kind=>{
-          const name=names[kind]+' '+suffix;
-          progress('Building STEP · '+name.toLowerCase());
-          const shape=makePart(solids.filter(i=>i.side===side&&i.part===kind));
-          return {name,color:colors[kind],shape};
-        });
-        components.push(...bodies);
-        if(pick!=='assembly')add(id+'.stp',exportSTEP(bodies,{unit:'MM'}));
+        const name=names[group]+' '+suffix;
+        progress('Building STEP · '+name.toLowerCase());
+        const shape=makePart(solids.filter(i=>i.side===side&&i.part===group));
+        const component={name,color:colors[group],shape};
+        components.push(component);
+        if(pick!=='assembly')add(id+'.stp',exportSTEP([component],{unit:'MM'}));
       }
     }
   }

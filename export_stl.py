@@ -93,13 +93,10 @@ def check_clear(body, item, name):
         raise ValueError(f'Obstruction in {name}')
 
 
-def clearance_check(base, top, released, numbers, job, side):
+def clearance_check(base, top, released, job, side):
     s = job['stations'][0]
     check_clear(base, top, 'top seating on base')
-    check_clear(top, numbers, 'number strip seating')
-    if (numbers.project() - top.project()).area() > 1e-5:
-        raise ValueError('Number strip extends beyond the supporting roof or rail')
-    body = base + top + numbers
+    body = base + top
     check_clear(body, Manifold.cube((s['plugW'], 40, s['plugH'] + s['air'])).translate(
         (.04 - s['plugW']/2, -89, 0)), 'X9 connector')
     for i in ([0, 1] if side < 0 else [2, 3]):
@@ -134,7 +131,7 @@ def clearance_check(base, top, released, numbers, job, side):
         w, h = c['lw']+2*c['gap']-.002, c['lt']+c['lift']-.002
         check_clear(body, Manifold.cube((w, c['ld']-.002, h)).translate(org), 'closed lid')
         sweep = Manifold.cube((w, c['ld']+c['front']+c['pull'], h)).translate(org)
-        check_clear(base + released + numbers, sweep, 'lid travel with teeth lifted clear')
+        check_clear(base + released, sweep, 'lid travel with teeth lifted clear')
         for dx in [-c['gap'], c['gap']]:
             for dz in [0, c['lift']]:
                 panel = Manifold.cube((c['lw'], c['ld'], c['lt'])).translate(
@@ -150,14 +147,10 @@ def clearance_check(base, top, released, numbers, job, side):
         for part, z in [(base, 1), (top, job['hood']['top']-1)]:
             if (ring.translate((x, y, z)) - part).volume() > 1e-5:
                 raise ValueError(f'Incomplete screw seat at {x}, {y}')
-        if y < 0:
-            seat = ring.scale((1, 1, s['strip'])).translate((x, y, job['hood']['top']))
-            if (seat - numbers).volume() > 1e-5:
-                raise ValueError(f'Incomplete number strip seat at {x}, {y}')
 
 
 def make_half(job, side):
-    parts = {'base': [], 'top': [], 'teeth': [], 'numbers': []}
+    parts = {'base': [], 'top': [], 'teeth': []}
     for item in job['solids']:
         if item['side'] != side:
             continue
@@ -168,9 +161,8 @@ def make_half(job, side):
     released = joined(parts['top'])
     base = joined(parts['base'])
     top = joined([released, *parts['teeth']])
-    numbers = joined(parts['numbers'])
-    clearance_check(base, top, released, numbers, job, side)
-    return base, top, numbers
+    clearance_check(base, top, released, job, side)
+    return base, top
 
 
 def check_joint(left, right):
@@ -211,17 +203,36 @@ def component_count(mesh):
     return count
 
 
-def verify(mesh, count):
+def in_pocket(triangle, objects):
+    for obj in objects:
+        if 'engraving' not in obj.metadata:
+            continue
+        depth, paths = obj.metadata['engraving']
+        if np.max(np.abs(triangle[:, 2] - depth)) > 1e-5:
+            continue
+        x, y = triangle.mean(axis=0)[:2] - obj.bounds[0, :2]
+        for path in paths:
+            inside = False
+            for (u, v), (r, s) in zip(path, np.roll(path, 1, axis=0)):
+                if (v > y) != (s > y) and x < u + (y-v)*(r-u)/(s-v):
+                    inside = not inside
+            if inside:
+                return True
+    return False
+
+
+def verify(mesh, objects):
+    count = len(objects)
     if not mesh.is_volume or component_count(mesh) != count or mesh.area_faces.min() < 1e-9:
         raise ValueError('Not a closed solid or unexpected component count')
     if abs(mesh.bounds[0, 2]) > 1e-5:
         raise ValueError('Part is not flat on the bed')
-    # Upward-facing fillets need no support. Reject any downward face
-    # above the build surface, including sloping overhangs.
+    # Only the horizontal floors of the engraved digits may bridge.
     nz = mesh.face_normals[:, 2]
     unsupported = (nz < -1e-5) & (mesh.triangles[:, :, 2].max(axis=1) > 1e-5)
-    if unsupported.any():
-        raise ValueError(f'Unsupported triangles: {mesh.triangles[unsupported][:3]}')
+    for triangle in mesh.triangles[unsupported]:
+        if not in_pocket(triangle, objects):
+            raise ValueError(f'Unsupported triangle: {triangle}')
 
 
 def main():
@@ -232,8 +243,7 @@ def main():
     args = parser.parse_args()
     job = profiles(args.design)
     halves = [make_half(job, side) for side in (-1, 1)]
-    bases, tops, strips = zip(*halves)
-    check_clear(*strips, 'number strip seam')
+    bases, tops = zip(*halves)
     check_joint(*bases)
     check_joint(*tops)
     check_clear(bases[0], tops[1], 'opposite top')
@@ -241,17 +251,16 @@ def main():
     s = job['stations'][0]
     files = {}
 
-    def add(label, objects, save=True):
+    def add(label, objects):
         mesh = trimesh.util.concatenate(objects)
         if max(mesh.extents) > job['plateSize']:
             raise ValueError(f'{label} exceeds bed dimensions')
         data = mesh.export(file_type='stl')
         loaded = trimesh.load_mesh(io.BytesIO(data), file_type='stl')
-        verify(loaded, len(objects))
-        if save:
-            files[label] = data
-            print(label, loaded.extents.round(3), len(loaded.faces), 'triangles,',
-                  component_count(loaded), 'closed bodies;', round(loaded.volume, 2), 'mm^3')
+        verify(loaded, objects)
+        files[label] = data
+        print(label, loaded.extents.round(3), len(loaded.faces), 'triangles,',
+              component_count(loaded), 'closed bodies;', round(loaded.volume, 2), 'mm^3')
         return loaded
 
     def pair(label, a, b, axis=1):
@@ -262,23 +271,26 @@ def main():
         if axis == 1:
             b = b.copy()
             b.apply_translation(((a.extents[0]-b.extents[0])/2, 0, 0))
-        if label in ('top-left', 'top-right') or a.bounds[1, axis] <= job['plateSize']:
+        if a.bounds[1, axis] <= job['plateSize']:
             add(label, [a, b])
 
-    layouts = {}
-    for kind, bodies in [('base', bases), ('top', tops), ('numbers', strips)]:
+    for kind, bodies in [('base', bases), ('top', tops)]:
         meshes = []
         for body, side in zip(bodies, ['left', 'right']):
             mesh = printable(body, kind == 'top')
-            depth = job[{'top': 'topDepth', 'base': 'depth', 'numbers': 'stripDepth'}[kind]]
+            depth = job['topDepth' if kind == 'top' else 'depth']
             width = job['half']
-            if kind == 'numbers' and side == 'right':
-                width = 2*job['hood']['edge'] - width - s['seam']
+            if kind == 'top':
+                sign = -1 if side == 'left' else 1
+                for item in job['solids']:
+                    if item['side'] == sign and 'pockets' in item:
+                        origin = np.array(body.bounding_box()[:2])
+                        paths = [np.array(path) - origin for path in item['pockets']]
+                        mesh.metadata['engraving'] = (item['length'], paths)
             if not np.allclose(mesh.extents[:2], [width, depth], atol=1e-4):
                 raise ValueError(f'{kind} footprint differs from the constructor')
             meshes.append(mesh)
-            loaded = add(f'{kind}-{side}', [mesh], save=kind == 'base')
-            layouts[kind, side] = mesh
+            loaded = add(f'{kind}-{side}', [mesh])
             # Return the serialized print to assembly space by rotating the
             # top about X. Translation alone must then align all vertices.
             actual = loaded.vertices.copy()
@@ -291,9 +303,6 @@ def main():
                     raise ValueError(f'Print rotation does not restore {kind}-{side}')
         if args.extras and job['both']:
             pair(f'{kind}-plate', *meshes)
-
-    for side in ['left', 'right']:
-        pair(f'top-{side}', layouts['top', side], layouts['numbers', side])
 
     if args.extras:
         fit_tests(job, bases, tops, pair)

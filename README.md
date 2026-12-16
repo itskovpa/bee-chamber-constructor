@@ -4,14 +4,14 @@ Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge brow
 
 ## Export from the constructor
 
-Choose **Export → Both → Four files per format → Download ZIP** for the default set. The eight files represent six printed pieces. Each top file includes the matching number strip as a second body. The two bodies stay separate so the rail can print upside down and the numbers can print face up.
+Choose **Export → Both → Four files per format → Download ZIP** for the default set. Each of the four physical parts is a single solid, supplied in both formats. The numbers are cut directly into the tops.
 
 | File stem | STL print layout | STEP solids |
 | --- | --- | --- |
 | `bee-base-left` | Left base, PCB face down | Left base |
 | `bee-base-right` | Right base, PCB face down | Right base |
-| `bee-top-left` | Left rail top and 4–3 strip, 8 mm apart | Both in assembled positions |
-| `bee-top-right` | Right rail top and 2–1 strip, 8 mm apart | Both in assembled positions |
+| `bee-top-left` | Rail top, 4 and 3 face down | Left top in assembly position |
+| `bee-top-right` | Rail top, 2 and 1 face down | Right top in assembly position |
 
 Select one item and one format for a direct download. **Save design** still saves editable JSON. Exports use the current dimensions and individual chamber overrides. They ignore camera position, hidden layers, exploded views and lid motion. The PCB and acrylic sheets are references and are excluded.
 
@@ -31,20 +31,21 @@ npm test
 
 The build produces `export-engine.js` for [index.html](index.html) and a portable single file at `print/Bee-chamber-constructor.html`. Keep the script beside the source page or copy the portable file on its own. Rebuild after changing source files. Tests use Google Chrome and exercise downloads with network access disabled.
 
+For an offline file with the actual board artwork, run `npm run build -- "/path/to/LongTermFeedingArena.zip"`. This embeds the LongTermBoard2 copper, solder mask openings, top silkscreen, drill positions and component placements in the portable file. Keep that build local. The source preview, builds without the archive and layouts with modified hole patterns use a schematic drawing. Component bodies and colours are approximate. The importer targets this project's metric 4:4 files.
+
 The dedicated worker uses Manifold for STL, Replicad and OpenCascade for STEP, and fflate for ZIP files. Dependency versions are pinned in the lockfile. The portable HTML includes third-party notices and licences. The OpenCascade bindings are distributed under LGPL 2.1. To replace the library, install the desired build of [replicad-opencascadejs](https://github.com/sgenoud/replicad/tree/main/packages/replicad-opencascadejs) and rebuild.
 
 ## Print and check the fit
 
-With the cable connector at the back and the lids sliding towards you, the chambers read **4, 3, 2, 1** from left to right. Each finger recess opens through the upper 11 mm of the front wall. The lower 11 mm stays solid. Use the matching bases, rail tops and number strips so the 3 mm fillets line up around the four outside corners.
+With the cable connector at the back and the lids sliding towards you, the chambers read **4, 3, 2, 1** from left to right. Each finger recess opens through the upper 11 mm of the front wall. The lower 11 mm stays solid. Match the bases and tops so the 3 mm fillets line up around the four outside corners.
 
-The assembly uses six printed pieces. Separate strips let the raised digits print face up while the rail tops lie flat upside down. Import the STLs in millimetres at 100% and keep the supplied orientation.
+Import the STLs in millimetres at 100% and keep the supplied orientation.
 
 1. Print `bee-latch-test.stl` first. Flip the rail piece over and fasten it to the test frame through the four aligned holes. Use a real 75 × 70 × 3 mm sheet to check finger access, sliding fit and tab spring-back. The sample reproduces the leftmost channel (4) and the upper 13 mm of its base, including 2 mm of material beneath the full recess.
 2. Print `bee-joint-test.stl` to check the two square T keys. Lower the right piece onto the left vertically. Check first-layer flare before changing **Joint gap** from 0.30 mm.
-3. Print each of the four default STLs once. The combined top files have two separate bodies on the same bed. Keep both flat. For an alternative three-plate layout, choose **STL → All three print plates** and print `bee-base-plate.stl`, `bee-top-plate.stl` and `bee-numbers-plate.stl` once each. For contrasting digits like the preview, use the separate number plate and switch filament after the first 1.2 mm (six layers at 0.20 mm). The STLs have no colour information.
+3. Print each of the four default STLs once. For a two-plate layout, choose **STL → Both print plates** and print `bee-base-plate.stl` and `bee-top-plate.stl` once each instead. Keep supports off. The engraving leaves small openings on the bed that the following layer bridges. The preview darkens the recesses for visibility. The STLs have no colour information.
 4. Lower the right base onto the left. Flip each top front-to-back, leaving left and right unchanged. The teeth should point down and project towards the front. Join the tops vertically and seat them on the bases.
-5. Lay **4 and 3** on the left connector cover and **2 and 1** on the right, with the short screw tabs towards the lids. The left strip includes the rear centre screw. The right pair of base and rail parts carries the front centre screw. The nine rear fasteners clamp the strips through Ø3.5 mm holes. No glue or extra screws are needed.
-6. Start all 14 fasteners loosely and check alignment, clearance and board flatness before tightening. The base and top have Ø3.4 mm through-bores. Allow **29 mm** of printed material at the nine rear screws, including the 1.2 mm strips, and **27.8 mm** at the five front screws. Add PCB, washers and thread engagement when selecting screw length. Use insulated hardware at the two exposed square copper pads unless their electrical function is confirmed. Check fit at the 3 mm PCB corner holes and avoid overtightening.
+5. The left pair of parts carries the rear centre screw and the right pair carries the front centre screw. Start all 14 fasteners loosely and check alignment, clearance and board flatness before tightening. The base and top have Ø3.4 mm through-bores. Allow **27.8 mm** of printed material at every screw. Add PCB, washers and thread engagement when selecting screw length. Use insulated hardware at the two exposed square copper pads unless their electrical function is confirmed. Check fit at the 3 mm PCB corner holes and avoid overtightening.
 
 ## Sliding lids
 
@@ -60,13 +61,12 @@ Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 C
 | --- | --- | --- | --- |
 | Left base | 189 × 106.817 | 1 h 45 min | 72 g |
 | Right base | 189 × 106.817 | 1 h 45 min | 73 g |
-| Left rail top and strip | 189 × 155.634 | 1 h 2 min | 36 g |
-| Right rail top and strip | 189 × 155.634 | 1 h | 35 g |
+| Left rail top | 189 × 112.317 | 51 min | 27 g |
+| Right rail top | 189 × 112.317 | 51 min | 27 g |
 | Latch and grip test | 99 × 169.5 | 54 min | 30 g |
 | Joint test | 34 × 78 | 17 min | 5 g |
 | Bases | 189 × 221.634 | 3 h 21 min | 145 g |
-| Tops | 189 × 232.634 | 1 h 33 min | 54 g |
-| Number strips | 189 × 78.634 | 30 min | 16 g |
+| Tops | 189 × 232.634 | 1 h 34 min | 54 g |
 
 ## Edit and export
 
@@ -74,7 +74,9 @@ The grip height always follows half the chamber's clear height, including per-ch
 
 **Frame halves → Outer radius** adjusts the four outside corners together. The bottom fillets face upward when printed, and the outer fillets run vertically. The slide channels, tooth contact faces and joint geometry are unchanged.
 
-**Number strips → Raised by** defaults to 0.2 mm, one layer at the 0.20 mm print setting. The 14 mm tall digits bring the total strip thickness to 1.4 mm. Loading a saved design preserves its stored relief. Saved chamber overrides keep their physical positions, so an older override for the leftmost chamber now appears under 4.
+**Top engraving → Indentation** defaults to **−0.2 mm**. The 14 mm digits leave 1.8 mm of roof below the recess. Use zero for plain tops. Leave at least 0.8 mm of roof and choose a depth that matches the slicer's layer heights. Older designs convert raised heights to negative depths and discard the strip thickness. Chamber overrides retain their physical positions.
+
+**3D** and **PCB** let you drag continuously around either axis. **Flip** turns the model over. Focus the canvas and press **Q** or **E** to roll, or Alt-drag horizontally. Shift-drag to pan and double-click to reset the camera. **PCB** isolates the board. Toggle individual layers there to inspect the two faces, vias and components. Layer choices also apply to the assembly preview.
 
 **Chamber → Inner radius** rounds the four vertical corners inside each chamber. The default radius is 4 mm. Set any radius to zero for square corners. Saved bevel dimensions load as radii in millimetres. Check the preview before reprinting an older design.
 
@@ -95,4 +97,4 @@ The default directory is `print/stl`. For a saved design run `python export_stl.
 
 The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm openings with 4 mm full-height internal corner radii and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Rails, latches and joints keep their square profiles.
 
-The electronics occupy an open-bottom rectangular cavity under each flat top. The cable opening is 28 mm wide. The plugged-in X9 envelope is assumed to be 22 mm wide and 10 mm tall above the PCB. The default roof underside is 25.8 mm above the PCB. Verify the actual components, cable and strain relief before use. The geometry omits a separate floor and dedicated ventilation holes.
+The electronics occupy an open-bottom rectangular cavity under each flat top. The cable opening is 28 mm wide. The X9 connector is 20 mm wide. Its height above the PCB is assumed to be 10 mm. The default roof underside is 25.8 mm above the PCB. Verify the actual components, cable and strain relief before use. The geometry omits a separate floor and dedicated ventilation holes.

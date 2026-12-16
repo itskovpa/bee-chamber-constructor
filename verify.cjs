@@ -40,28 +40,58 @@ const path=require('node:path');
   await page.click('#reset');
   await value(`(()=>{
    const solids=[];geometry(solids);
-   const pieces=solids.filter(f=>f.part==='numbers');
-   const strips=pieces.filter(f=>f.holes.length);
-   if(strips.map(f=>f.holes.length).join()!=='5,4')throw Error('rear mounting pattern');
-   const digits=pieces.filter(f=>!f.holes.length);
+   if(solids.some(f=>f.part==='numbers'))throw Error('unexpected strip');
+   const roofs=solids.filter(f=>f.pockets);
+   if(roofs.length!==2||roofs.some(f=>f.part!=='top'||f.holes.length!==4||
+     Math.abs(f.start-27.6)>1e-6||f.length!==.2))throw Error('engraving depth');
+   const digits=roofs.flatMap(f=>f.pockets);
    if(digits.length!==4)throw Error('missing numeral');
    for(const [i,d] of digits.entries()){
-    const xs=d.outer.map(p=>p[0]),ys=d.outer.map(p=>p[1]);
+    const xs=d.map(p=>p[0]),ys=d.map(p=>p[1]);
     // The outlines of 4, 3, 2 and 1 each have a distinct width at 14 mm.
     if(Math.abs(Math.max(...xs)-Math.min(...xs)-[10.5,9.275,9.625,8.225][i])>1e-6)
      throw Error('digit order');
     if(Math.abs((Math.min(...xs)+Math.max(...xs))/2-(i-1.5)*90)>.3||
-       Math.min(...ys)>-58||Math.max(...ys)>-44||Math.max(...ys)-Math.min(...ys)!==14||
-       Math.abs(d.start-29)>1e-6||d.length!==.2)throw Error('raised number position');
+       Math.min(...ys)>-58||Math.max(...ys)>-44||Math.max(...ys)-Math.min(...ys)!==14)
+     throw Error('engraved number position');
    }
+   const legacy=fresh();legacy.version=8;legacy.shared.strip=1.2;legacy.shared.relief=.4;
+   if(validate(legacy).shared.relief!==-.4||'strip' in validate(legacy).shared)throw Error('migration');
    const old=fresh();old.version=5;old.overrides[3].h=26;
    for(const k of ['digit','strip','relief'])delete old.shared[k];
    const saved=validate(old);
-   if(saved.overrides[3].h!==26||saved.shared.relief!==.2)throw Error('old settings');
-   const custom=fresh();custom.shared.relief=.8;
-   if(validate(custom).shared.relief!==.8)throw Error('saved embossing changed');
-   if(validate(fresh()).shared.relief!==.2)throw Error('default embossing rejected');
+   if(saved.overrides[3].h!==26||saved.shared.relief!==-.2)throw Error('old settings');
+   const custom=fresh();custom.shared.relief=-.8;
+   if(validate(custom).shared.relief!==-.8)throw Error('saved embossing changed');
+   if(validate(fresh()).shared.relief!==-.2)throw Error('default embossing rejected');
   })()`);
+  await page.locator('summary').filter({hasText:'Top engraving'}).click();
+  assert.equal(await page.inputValue('#n_relief'),'-0.2');
+  await change('relief',-1.6);
+  assert.match(await page.innerText('#issues'),/roof below/);
+  await change('relief',0);
+  assert.equal(await value('(()=>{const s=[];geometry(s);return s.some(f=>f.pockets)})()'),false);
+  await page.click('#reset');
+  await page.click('[data-view=PCB]');
+  const front=await value('draw();canvas.toDataURL()');
+  for(const box of await page.locator('#pcbLayers input').all()){
+   await box.uncheck();
+   assert.notEqual(await value('draw();canvas.toDataURL()'),front);
+   await box.check();
+  }
+  await page.click('#flip');
+  assert.match(await page.innerText('#readout'),/Underside/);
+  assert.notEqual(await value('draw();canvas.toDataURL()'),front);
+  await page.locator('canvas').press('q');
+  assert.ok(await value('roll<0'));
+  await page.click('[data-view="3D"]');
+  const rect=await page.locator('canvas').boundingBox();
+  await page.mouse.move(rect.x+100,rect.y+320);await page.mouse.down();
+  await page.mouse.move(rect.x+300,rect.y+35);await page.mouse.up();
+  assert.ok(await value('tilt<0&&yaw>0&&roll===0'));
+  await value('orbit(800,1000);draw()');
+  assert.ok(await value('tilt>Math.PI*2&&yaw>Math.PI*2'));
+  await page.click('#reset');
   // Check circular profiles by distance from their centres, including the
   // spherical blend at the back and the flared front of each finger grip.
   await value(`(()=>{
@@ -88,7 +118,7 @@ const path=require('node:path');
     }
    }
    for(const side of [-1,1]){
-    for(const [y,inside,kinds] of [[40.5,37.5,['base','base','top','top']],[-66.317,-63.317,['base','top','numbers']]]){
+    for(const [y,inside,kinds] of [[40.5,37.5,['base','base','top','top']],[-66.317,-63.317,['base','top','top']]]){
      const hit=(f,x,v)=>f.outer.some(([a,b])=>near(a,side*x)&&near(b,v));
      const run=solids.filter(f=>hit(f,182,y)&&hit(f,185,inside));
      if(run.map(f=>f.part).join()!==kinds.join())throw Error('misaligned outer fillets');
@@ -156,9 +186,11 @@ const path=require('node:path');
   await page.click('[data-view=Rear]');
   assert.match(await page.innerText('#readout'),/27.8 mm/);
   await page.locator('summary').filter({hasText:'Electronics cover'}).click();
+  assert.equal(await page.inputValue('#n_plugW'),'20');
+  assert.match(await page.innerText('#readout'),/X9 20 × 10 mm/);
   await change('plugW',25);
   assert.match(await page.innerText('#issues'),/Widen the cable/);
-  await change('plugW',22);await change('plugH',13);
+  await change('plugW',20);await change('plugH',13);
   assert.ok(Math.abs(await value('canopy(design.shared).top')-27.8)<1e-6);
   await change('plugH',25);
   assert.match(await page.innerText('#issues'),/roof is too low/);
@@ -170,7 +202,7 @@ const path=require('node:path');
    assert.deepEqual(await value(`(()=>{
     const pts=geometry().filter(f=>f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
     return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
-   })()`),[['-94.5','94.5'],['-77.817','77.817'],['0','5.8']]);
+   })()`),[['-94.5','94.5'],['-56.158','56.158'],['0','5.8']]);
   }
   await page.selectOption('#platePart','base');
   const bounds=await value(`(()=>{
@@ -189,11 +221,7 @@ const path=require('node:path');
   assert.deepEqual(topBounds[0],[-94.5,94.5]);
   assert.ok(Math.abs(topBounds[1][0]+116.317)<1e-6&&Math.abs(topBounds[1][1]-116.317)<1e-6);
   assert.ok(Math.abs(topBounds[2][0])<1e-6&&Math.abs(topBounds[2][1]-5.8)<1e-6);
-  await page.selectOption('#platePart','numbers');
-  assert.deepEqual(await value(`(()=>{
-   const pts=geometry().filter(f=>f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
-   return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))].map(fmt));
-  })()`),[['-94.5','94.5'],['-39.317','39.317'],['0','1.4']]);
+  assert.equal(await page.locator('#platePart option').count(),6);
   await value('design.shared.bd=130;update()');
   assert.match(await page.innerText('#issues'),/exceed the bed/);
   await value('design.shared.pitch=130;update()');

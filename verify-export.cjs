@@ -5,7 +5,8 @@ const {pathToFileURL}=require('node:url');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-function bounds(bytes){
+function bounds(bytes,engraved=0){
+ let bridges=0;
  const data=Buffer.from(bytes);
  assert.equal(84+50*data.readUInt32LE(80),data.length);
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
@@ -15,9 +16,15 @@ function bounds(bytes){
    assert.ok(Number.isFinite(x));
    lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x);
   }
-  if(data.readFloatLE(off+8)<-1e-5)
-   for(const offset of [20,32,44])assert.ok(Math.abs(data.readFloatLE(off+offset))<1e-5);
+  if(data.readFloatLE(off+8)<-1e-5){
+   const z=[20,32,44].map(i=>data.readFloatLE(off+i));
+   if(z.some(h=>h>1e-5)){
+    assert.ok(engraved>0&&z.every(h=>Math.abs(h-engraved)<1e-5));
+    bridges++;
+   }
+  }
  }
+ assert.equal(bridges>0,engraved>0);
  assert.ok(Math.abs(lo[2])<1e-5);
  return hi.map((x,i)=>+(x-lo[i]).toFixed(3));
 }
@@ -55,6 +62,12 @@ function checkStep(data,count=1){
    return readFile(name);
   }
   await page.goto(pathToFileURL(path.resolve('print/Bee-chamber-constructor.html')).href);
+  await page.click('[data-view=PCB]');
+  await page.evaluate('draw()');
+  assert.ok(await page.evaluate(`!artwork(design.shared)||(
+    boardData.pins.length===10&&boardData.vias.length>600&&boardData.parts.length===73)`));
+  await page.click('#flip');
+  await page.evaluate('draw()');
   await open();
   assert.equal(await page.inputValue('#exportSelection'),'parts');
   assert.equal(await page.getAttribute('[data-format=both]','aria-pressed'),'true');
@@ -62,21 +75,19 @@ function checkStep(data,count=1){
   assert.equal(Object.keys(files).length,8);
   for(const kind of ['base','top'])for(const side of ['left','right']){
    const key='bee-'+kind+'-'+side;
-   const size={base:[189,106.817,25.8],top:[189,155.634,5.8]};
-   assert.deepEqual(bounds(files[key+'.stl']),size[kind]);
-   checkStep(files[key+'.stp'],kind==='base'?1:2);
-   if(kind==='top')assert.ok(Buffer.from(files[key+'.stp']).includes('Number strip '+side));
+   const size={base:[189,106.817,25.8],top:[189,112.317,5.8]};
+   assert.deepEqual(bounds(files[key+'.stl'],kind==='top'?.2:0),size[kind]);
+   checkStep(files[key+'.stp']);
   }
   await format('stp');
   await select('assembly');
-  checkStep(await download('bee-assembly.stp'),6);
+  checkStep(await download('bee-assembly.stp'),4);
   await format('stl');
   await select('plates');
   const plates=unzipSync(await download('bee-plates-stl.zip'));
-  assert.equal(Object.keys(plates).length,3);
+  assert.equal(Object.keys(plates).length,2);
   assert.deepEqual(bounds(plates['bee-base-plate.stl']),[189,221.634,25.8]);
-  assert.deepEqual(bounds(plates['bee-top-plate.stl']),[189,232.634,5.8]);
-  assert.deepEqual(bounds(plates['bee-numbers-plate.stl']),[189,78.634,1.4]);
+  assert.deepEqual(bounds(plates['bee-top-plate.stl'],.2),[189,232.634,5.8]);
   await select('joint-test');
   assert.deepEqual(bounds(await download('bee-joint-test.stl')),[34,78,4]);
   await page.keyboard.press('Escape');
@@ -116,7 +127,15 @@ function checkStep(data,count=1){
   await open();
   await format('stp');
   await select('top-left');
-  checkStep(await download('bee-top-left.stp'),2);
+  checkStep(await download('bee-top-left.stp'));
+  await page.keyboard.press('Escape');
+  await page.locator('summary').filter({hasText:'Top engraving'}).click();
+  for(const depth of [.4,0]){
+   await page.fill('#n_relief',String(-depth));
+   await open();await format('stl');await select('top-left');
+   assert.deepEqual(bounds(await download('bee-top-left.stl'),depth),[189,112.317,5.8]);
+   await page.keyboard.press('Escape');
+  }
   assert.deepEqual(errors,[]);
   console.log('Passed: offline export, separate parts, assembly, plates, test print, overrides, validation and cancellation.');
  }finally{await browser.close()}

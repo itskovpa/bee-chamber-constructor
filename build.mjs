@@ -1,3 +1,4 @@
+import {boardArtwork} from './board-import.mjs';
 import {build} from 'esbuild';
 import {gzipSync} from 'node:zlib';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
@@ -19,7 +20,11 @@ for(const pkg of ['manifold-3d','replicad','replicad-opencascadejs','fflate','op
 const packed=gzipSync(outputFiles[0].contents,{level:9}).toString('base64');
 const script='window.beeEngine="'+packed+'";';
 await writeFile('export-engine.js',script);
-const html=await readFile('index.html','utf8');
+const art=process.argv[2]?boardArtwork(await readFile(process.argv[2])):null;
+const renderer=await readFile('pcb.js','utf8');
+const html=(await readFile('index.html','utf8')).replace('<script src="pcb.js"></script>',
+  ()=>'<script>const boardData='+JSON.stringify(art)+';\n'+renderer+'</script>');
+if(art)console.log('Embedded PCB layers with '+art.vias.length+' vias and '+art.parts.length+' components.');
 const footer='<script>'+script+'</script>\n<!--\n'+notices.join('\n\n').replaceAll('--','- -')+'\n-->\n</body>';
 await mkdir('print',{recursive:true});
 await writeFile('print/Bee-chamber-constructor.html',html.replace('</body>',()=>footer));

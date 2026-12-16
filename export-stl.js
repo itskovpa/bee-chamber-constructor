@@ -40,13 +40,28 @@ function extrude({outer,holes,length,start,grip}){
   const body=section.extrude(length).translate([0,0,start]);
   return grip?body.subtract(gripTool(grip)):body;
 }
-function orient(body,inverted=false){
+function orient(body,inverted=false,engraving){
   let shape=body.mirror([0,1,0]);
   if(inverted)shape=shape.rotate([180,0,0]);
   if(shape.status()!=='NoError'||shape.volume()<=0||shape.decompose().length!==1)
     throw Error('A part is disconnected. Check the dimensions and wall thickness.');
   const {min,max}=shape.boundingBox();
-  return {shape:shape.translate(min.map(v=>-v)),size:max.map((v,i)=>v-min[i])};
+  const pockets=engraving?.pockets.map(path=>path.map(([x,y])=>[x-min[0],y-min[1]]));
+  return {pockets,depth:engraving?.length,shape:shape.translate(min.map(v=>-v)),size:max.map((v,i)=>v-min[i])};
+}
+
+// Only the horizontal floors inside engraved strokes may bridge above the bed.
+function inPocket({pockets,depth,shift=[0,0,0]},a,b,c){
+  if(!pockets||[a,b,c].some(v=>Math.abs(v[2]-depth)>1e-5))return false;
+  const x=(a[0]+b[0]+c[0])/3-shift[0],y=(a[1]+b[1]+c[1])/3-shift[1];
+  return pockets.some(path=>{
+    let inside=false;
+    for(let i=0,j=path.length-1;i<path.length;j=i++){
+      const [u,v]=path[i],[r,s]=path[j];
+      if((v>y)!==(s>y)&&x<u+(y-v)*(r-u)/(s-v))inside=!inside;
+    }
+    return inside;
+  });
 }
 
 // Write the final float32 coordinates, checking normals after rounding.
@@ -59,14 +74,14 @@ function binary(parts,plateSize){
   const bytes=new ArrayBuffer(84+count*50),data=new DataView(bytes);
   data.setUint32(80,count,true);
   let pos=84;
-  for(const {triVerts,vertProperties} of meshes){
+  for(const [part,{triVerts,vertProperties}] of meshes.entries()){
     const vertex=i=>vertProperties.subarray(3*i,3*i+3);
     for(let i=0;i<triVerts.length;i+=3){
       const a=vertex(triVerts[i]),b=vertex(triVerts[i+1]),c=vertex(triVerts[i+2]);
       const u=b[0]-a[0],v=b[1]-a[1],w=b[2]-a[2],p=c[0]-a[0],q=c[1]-a[1],r=c[2]-a[2];
       const x=v*r-w*q,y=w*p-u*r,z=u*q-v*p,len=Math.hypot(x,y,z);
       if(!(len>2e-9))throw Error('Degenerate STL triangle. Adjust dimensions and retry.');
-      if(z/len < -1e-5 && Math.max(a[2],b[2],c[2])>1e-5)
+      if(z/len < -1e-5 && Math.max(a[2],b[2],c[2])>1e-5 && !inPocket(parts[part],a,b,c))
         throw Error('A surface needs support. Check the rail and grip dimensions.');
       for(const value of [x/len,y/len,z/len,...a,...b,...c]){
         data.setFloat32(pos,value,true);pos+=4;
@@ -96,19 +111,17 @@ export async function makeSTLs(job,add,progress){
     const centered=axis===1?[(a.size[0]-b.size[0])/2,0,0]:[0,0,0];
     add(name+'.stl',binary([{...a,shift:delta},{...b,shift:centered}],plateSize));
   }
-  for(const kind of ['base','top','numbers']){
+  for(const kind of ['base','top']){
     const plate=(job.both&&['kit','plates'].includes(pick))||pick===kind+'-plate';
     const prints=[];
     for(const side of [-1,1]){
       const id=kind+(side<0?'-left':'-right');
-      const individual=kind!=='numbers'&&['kit','parts',id].includes(pick);
+      const individual=['kit','parts',id].includes(pick);
       if(!individual&&!plate)continue;
       progress('Preparing STL · '+id.replace('-',' '));
-      const part=orient(body(kind,side),kind==='top');
-      if(individual){
-        if(kind==='top')pair(id,part,orient(body('numbers',side)));
-        else add(id+'.stl',binary([part],plateSize));
-      }
+      const engraving=solids.find(i=>i.part===kind&&i.side===side&&i.pockets);
+      const part=orient(body(kind,side),kind==='top',engraving);
+      if(individual)add(id+'.stl',binary([part],plateSize));
       prints.push(part);
     }
     if(plate)pair(kind+'-plate',...prints);
