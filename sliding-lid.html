@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the sliding lid locks</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#193638);font:14px/1.45 var(--font-sans,"Segoe UI",sans-serif)}
+main{max-width:780px;margin:auto}
+header,footer,.keys{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin:8px 0}
+h2{font-size:17px;margin:0;font-weight:650}
+button{border:1px solid var(--border,#bccbc9);background:var(--background,#fff);color:inherit;border-radius:6px;cursor:pointer;font:inherit;padding:5px 12px}
+button[aria-pressed=true],#play{background:#076b61;color:white;border-color:#076b61}
+button:focus-visible{outline:2px solid #d87d20;outline-offset:3px}
+#play{min-width:76px}
+figure{margin:0;background:#f0f5f4;border-radius:var(--radius,10px)}
+svg{display:block;width:100%;font-family:inherit}
+text{fill:#244343;font-size:15px}
+.num{font-size:13px;font-weight:650;letter-spacing:1px;fill:#486462}
+.keys{font-size:13px;margin:9px 0;gap:6px 18px}
+.keys span{display:inline-flex;align-items:center;gap:6px}
+i{width:13px;height:12px;border-radius:2px;display:inline-block}
+footer{margin:10px 0}
+input{display:block;width:100%;margin:12px 0;accent-color:#076b61;cursor:pointer}
+#desc{margin:8px 0 0;min-height:42px}
+@media(max-width:480px){button{padding:5px 8px;font-size:13px}footer{gap:5px}h2{font-size:15px}.keys{font-size:12px;gap:8px}}
+</style></head>
+<body><main>
+<header><h2 id="phase">1 · Locked</h2><button id="play" type="button">Pause</button></header>
+<figure>
+<svg viewBox="0 0 700 508" role="img" aria-label="Animated top view and side cutaway. A flexible orange tooth lifts, then the blue acrylic slides to the right inside fixed rails. It slides back left before the tooth drops.">
+<defs>
+ <marker id="teal" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#006970"/></marker>
+ <marker id="gold" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#b5500d"/></marker>
+ <g id="bolt"><circle r="5" fill="#d2dbdc" stroke="#374d58"/><path d="M-3 0H3" stroke="#374d58"/></g>
+ <pattern id="section" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 9L9 0" stroke="#ad9a77" opacity=".58"/></pattern>
+</defs>
+<text x="20" y="25" class="num">TOP VIEW</text>
+<text x="680" y="25" text-anchor="end" class="num">FRONT →</text>
+<g transform="translate(192 143) scale(2.42)">
+ <path d="M-65 -47H40.5V-12H32.5V12H40.5V47H-65Z" fill="#cfbf9e"/>
+ <rect x="-30.85" y="-35.85" width="61.7" height="71.7" fill="#347262"/>
+ <g stroke="#e0b060" stroke-width="1.7" fill="#173732"><circle cy="-20" r="2"/><circle cy="20" r="2"/></g>
+ <g id="panel">
+  <rect x="-35" y="-37.5" width="70" height="75" fill="#6ccfe2" fill-opacity=".52" stroke="#117e97" stroke-width=".8"/>
+  <path d="M-26 -21L-13 -32M-26 -16L-17 -24" stroke="white" opacity=".72" stroke-width="1.2"/>
+  <path d="M35 -37.5V37.5" stroke="#06667d" stroke-width="1.2"/>
+ </g>
+ <path d="M-65 -47H40.5V-35.4H-35V35.4H-9.5V31.4H-4.5V37.8H40.5V47H-65Z" fill="#50697b"/>
+ <path d="M-65 -47H-37.5V47H-65Z" fill="#b5a789"/>
+ <rect x="-4.5" y="31.4" width="50.5" height="5.4" fill="#f49039"/>
+ <rect id="toePlan" x="35.5" y="31.4" width="10.5" height="5.4" fill="#bd5715"/>
+</g>
+<use href="#bolt" x="107" y="39"/><use href="#bolt" x="277" y="39"/><use href="#bolt" x="107" y="247"/><use href="#bolt" x="277" y="247"/>
+<g fill="none" stroke="#405960" stroke-width="1.4">
+ <path d="M247 45L340 45H407"/><path d="M293 227L372 247H407"/>
+</g>
+<text x="418" y="50">Fixed rails</text>
+<text x="418" y="252">Flexible tab</text>
+<g id="travelArrow">
+ <path id="travelLine" d="M415 138H612" stroke="#006970" stroke-width="3" marker-end="url(#teal)"/>
+ <text id="travelLabel" x="514" y="118" text-anchor="middle" style="fill:#005960;font-weight:650">Slide out</text>
+</g>
+<path d="M18 275H682" stroke="#ccd9d7"/>
+<text x="20" y="301" class="num">SIDE CUTAWAY · TAB SIDE</text>
+<text x="680" y="301" class="num" text-anchor="end">HEIGHT EXAGGERATED</text>
+<path d="M44 434H84V478H445V434H502V488H44Z" fill="#d1c19f"/>
+<path d="M44 434H84V478H445V434H502V488H44Z" fill="url(#section)"/>
+<path d="M44 486H502" stroke="#275f54" stroke-width="7"/>
+<text x="240" y="466" text-anchor="middle">Chamber</text>
+<path d="M44 434V371H238.425V396.6H60V434Z" fill="#50697b"/>
+<g id="sheet">
+ <rect x="60" y="401" width="409.5" height="33" fill="#8adbe9" stroke="#087991" stroke-width="1.5"/>
+ <path d="M60 404H469" stroke="#d7fbff" stroke-width="2"/>
+ <text x="262" y="423" text-anchor="middle" style="fill:#0a4759;font-weight:650">3 mm sliding acrylic</text>
+ <path d="M469.5 401V434" stroke="#03627b" stroke-width="3"/>
+</g>
+<path id="spring" fill="#f49039" stroke="#a6460c" stroke-width="1.25"/>
+<path id="hook" fill="#c75c13" stroke="#9e4309" stroke-width="1.25"/>
+<g id="liftArrow"><path id="liftLine" d="M546 386V328" stroke="#b5500d" stroke-width="3" marker-end="url(#gold)"/><text id="liftLabel" x="558" y="357" style="fill:#933908;font-weight:650">Lift</text></g>
+<g id="blocked"><path d="M512 407L559 392H579" stroke="#8c4009" fill="none" stroke-width="1.5"/><text x="590" y="389" style="fill:#8c4009">Square</text><text x="590" y="407" style="fill:#8c4009">catch</text></g>
+</svg></figure>
+<div class="keys"><span><i style="background:#83d6e8"></i>Sliding lid</span><span><i style="background:#f49039"></i>Lift tab</span><span><i style="background:#50697b"></i>Fixed top</span></div>
+<input id="time" type="range" min="0" max="15999" step="1" value="0" aria-label="Scrub the latch movement">
+<footer><button data-pos="0">Locked</button><button data-pos="4600">Lift</button><button data-pos="8700">Slide out</button><button data-pos="12600">Slide in</button><button data-pos="15100">Lock</button></footer>
+<p id="desc"></p>
+<script>
+const $=id=>document.getElementById(id);
+const buttons=Array.from(document.querySelectorAll('[data-pos]'));
+const names=['Locked','Lift the tab','Slide the lid out','Slide the lid in','Release the tab'];
+const descriptions=[
+ 'The square tooth sits just in front of the acrylic. The lid cannot slide forwards.',
+ 'Lift the projecting tip until the tooth clears the acrylic. The lid stays flat.',
+ 'Hold the tab up and pull the lid towards you. Only part of the travel is shown.',
+ 'Keep the tab raised and slide the lid back until it touches the rear stop.',
+ 'Let go. The tooth drops in front of the edge again. The acrylic needs no holes or notches.'
+];
+const smooth=(t,a,b)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u)};
+let time=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=performance.now();
+function draw(){
+ const phase=time<2400?0:time<5050?1:time<9350?2:time<13100?3:4;
+ const lift=smooth(time,2500,4300)-smooth(time,13400,14800);
+ const slide=30*(smooth(time,5250,8050)-smooth(time,9620,12400));
+ $('phase').textContent=(phase+1)+' · '+names[phase];
+ $('desc').textContent=descriptions[phase];
+ $('time').value=time;$('play').textContent=playing?'Pause':'Play';
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===phase)));
+ $('panel').setAttribute('transform','translate('+slide+' 0)');
+ $('sheet').setAttribute('transform','translate('+(5.85*slide)+' 0)');
+ // End-loaded cantilever, scaled to 2.6 mm of lift at the tooth.
+ const bend=u=>u*u*(3-u)/2;
+ const d=x=>28.6*lift*bend((x-238.425)/295.425)/bend(40/50.5);
+ const x=238.425,end=533.85,tip=472.425;
+ const top=370.2,bottom=390;
+ const p=(u,v)=>u+','+(v-d(u));
+ let path='M'+p(x,top);
+ for(let i=1;i<=38;i++)path+=' L'+p(x+(end-x)*i/38,top);
+ for(let i=38;i>=0;i--)path+=' L'+p(x+(end-x)*i/38,bottom);
+ $('spring').setAttribute('d',path+'Z');
+ $('hook').setAttribute('d','M'+p(tip,bottom)+' L'+p(end,bottom)+' L'+p(end,423)+' L'+p(tip,423)+'Z');
+ $('toePlan').setAttribute('opacity',1-lift*.55);
+ $('blocked').style.display=phase===0?'':'none';
+ $('liftArrow').style.display=phase===1||phase===4?'':'none';
+ $('liftLine').setAttribute('d',phase===1?'M550 385V328':'M550 327V382');
+ $('liftLabel').textContent=phase===1?'Lift':'Release';
+ $('travelArrow').style.display=phase===2||phase===3?'':'none';
+ $('travelLine').setAttribute('d',phase===2?'M415 138H612':'M612 138H415');
+ $('travelLabel').textContent=phase===2?'Slide out':'Slide in';
+}
+function tick(now){
+ if(playing){time=(time+Math.min(80,now-last))%16000;draw()}
+ last=now;requestAnimationFrame(tick);
+}
+$('play').onclick=()=>{playing=!playing;draw()};
+$('time').oninput=e=>{time=+e.target.value;playing=false;draw()};
+buttons.forEach(b=>b.onclick=()=>{time=+b.dataset.pos;playing=false;draw()});
+draw();requestAnimationFrame(tick);
+</script>
+</main></body></html>

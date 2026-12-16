@@ -1,50 +1,49 @@
 # Bee chamber constructor
 
-Open [index.html](index.html) locally in a modern browser. The entire editor runs offline. No build or server is required.
+Open [index.html](index.html) locally to edit the assembly in millimetres. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. Both pages work offline. The animation exaggerates vertical dimensions for clarity.
 
-1. Select **All** and edit dimensions in millimetres. Sliders and numeric inputs update the same model.
-2. Select **1–4** to override dimensions on a single chamber. **Relink** restores the shared value. The frame footprint, PCB and hole pattern are common to all four.
-3. Use the **Full board** menu to isolate a station, **Joint** for the asymmetric seam, **Section** for a cut across the feed holes, **Rear** to check the electronics cavities, and **Plate** for the print layout. **Explode** separates the parts for inspection. Drag in 3D to orbit. Shift-drag pans. Use **Fit** after zooming.
-4. **Save design** downloads the dimensions and overrides as JSON. **Load** restores a saved design. Camera, visibility and lid travel are temporary.
+## Print and check the fit
 
-## Generate the two-piece print
+Use the square-cut version as a complete set. The earlier sloped rails and dovetails do not mate with these parts. All files are in millimetres. Import at 100% and keep the supplied orientation.
 
-Use Python 3.13 and Node.js. The exporter reads the profiles from the local constructor. With a virtual environment active, run
+1. Print `bee-latch-test.stl` first. Flip the rail piece over and fasten it to the shallow test frame through the four aligned holes. Use a real 75 × 70 × 3 mm sheet to check sliding fit and tab spring-back. The sample reproduces the first channel and a 4 mm slice of its base.
+2. Print `bee-joint-test.stl` to check the two square T keys. Lower the right piece onto the left vertically. Check first-layer flare before changing **Joint gap** from 0.30 mm.
+3. Print `bee-base-plate.stl` and `bee-top-plate.stl` once each. The two bases print PCB face down. The two tops print outer face down with the guide steps and teeth pointing upwards. Separate left and right files are alternatives to the plates.
+4. Place the bases with the cable opening at the back. The one-to-four tally marks identify the chambers from left to right. Lower the right base onto the left. Flip each top front-to-back, leaving left and right unchanged. The teeth should point down and project towards the front. Join the tops vertically and seat them on the bases.
+5. The 14 aligned through-bores hold the tops, bases and board together. The rear centre screw belongs to the left pair and the front centre screw to the right pair. Start all fasteners loosely and check alignment, clearance and board flatness before tightening. The default printed stack is 27.8 mm above the PCB, with Ø3.4 mm through-bores and flat bearing faces. Allow for the PCB, washers and thread engagement when selecting screw length. Use insulated hardware at the two exposed square copper pads unless their electrical function is confirmed. Check fit at the 3 mm PCB corner holes and avoid overtightening.
+
+## Sliding lids
+
+The acrylic slides horizontally with its 75 mm edge facing forward. Lift the free end of the tab just enough to clear the sheet, hold it up and slide the lid all the way to its rear stop. Release the tab. Its square tooth drops in front of the sheet, leaving 0.5 mm of end play. To open, lift the tab again and pull the lid out using the central finger recess. Avoid forcing the acrylic against the tooth. Each lid operates independently. No hole, magnet or notch in the acrylic is needed.
+
+The tab is part of the top. Orange identifies it in the preview only. The default arm is 5.4 mm wide and 1.8 mm thick with a 40 mm span to the tooth. The tooth overlaps the closed edge by 2 mm. The release motion and durability depend on material, layer adhesion, and sheet and print tolerances. The animation illustrates motion and does not predict strain or lifetime. Check for cracking, permanent bending and reliable return before using the chambers.
+
+## Print verification
+
+Bambu Studio 02.09.01.70 sliced the default plates without warnings for the X1 Carbon with a 0.4 mm nozzle, 0.20 mm Standard preset, Bambu PLA Basic, two walls, 15% infill, no brim and supports off. These are slicer estimates. No physical print has been tested.
+
+| Plate | Footprint (mm) | Time | PLA |
+| --- | --- | --- | --- |
+| Latch test | 99 × 169.5 | 39 min | 19 g |
+| Joint test | 34 × 78 | 17 min | 5 g |
+| Bases | 189 × 221.634 | 3 h 23 min | 143 g |
+| Tops | 189 × 232.634 | 1 h 33 min | 54 g |
+
+## Edit and export
+
+Use **All** for linked values or **1–4** to override dimensions per station. **Relink** restores shared values. Use **Joint** for the base seam, **Rear** for electronics clearance, **Section** for the slide channel and **Plate** for each print layout. **Explode** separates parts for inspection. Select **Lift tabs** or move the slider to see release. **Save design** and **Load** use local JSON. Old settings for rounded openings, rail bevels and sloped covers are superseded.
+
+With Python 3.13, Node.js and a virtual environment, run
 
 ```sh
 python -m pip install numpy manifold3d==4.0.0 trimesh==5.2.5
 python export_stl.py
 ```
 
-For a saved design use `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The default `print` directory receives `bee-left.stl` and `bee-right.stl`. When both parts fit together it also receives `bee-plate.stl` with both halves arranged for a single build. Print the plate once **or** print each individual part once. Import in millimetres at 100% scale with the broad flat bases down. Left and right refer to the view from the finger recesses with X9 at the back. Mount the halves side by side with the cable opening at the centre.
+The default directory is `print/square`. For a saved design run `python export_stl.py bee-chambers.json --out custom-print`. Use a new directory for each design. The exporter omits paired plates when they would exceed the bed. The tests check closed solids, print orientation, mounting seats, a free vertical assembly path, in-plane interlock, lid travel with the tooth lifted, and engagement with the tooth down. Re-slice after edits. With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` for browser checks.
 
-The default plate sliced successfully in Bambu Studio 02.09.01.70 with an X1 Carbon, 0.4 mm nozzle, 0.20 mm Standard preset, Bambu PLA Basic, two walls, 15% infill, no brim and supports disabled. Estimates were 5 h 7 min and 204 g. Check the first layer, lid travel, screw fit and actual connector clearance before use. This design has not been physically test-printed.
+## Assumptions
 
-## Assembly and fasteners
+The LongTermBoard2 PCB forms the chamber floor. Nominal station pitch is 90 mm, with 22 mm clear height, 71.7 × 61.7 mm square-corner openings and two exposed 3 mm feed holes per station. The 75.6 × 3.4 mm slide channels allow for nominal 75 × 3 mm acrylic cross sections. Only the round fastener bores interrupt the right-angled profiles.
 
-1. First print `bee-joint-test.stl` with the same material and settings. This 4 mm high sample of the actual seam takes about 16 minutes and 4.6 g. Check for first-layer flare before adjusting **Frame halves → Joint gap**. The default clearance between opposing faces is 0.30 mm. Older saved designs with 4 mm rail bases need narrower centre guides. The current default is 2.6 mm.
-2. With the X9 opening at the back and the numbers upright, lower chambers 3–4 vertically onto chambers 1–2. The two flared keys engage in opposite directions and prevent in-plane separation. The screws retain the halves vertically. Do not push the joint together sideways.
-3. Place the joined pair on the board without forcing the connector or components. Each half has seven through-bores. The rear centre hole belongs to the left half, the front centre hole to the right half. The ten holes in the main rows follow the 90 mm pitch and 70 mm row span. The four extra positions are 1.9001 mm from each end and 2 mm from the rear edge, and 5 mm from each end and 10 mm from the rear edge.
-4. The two positions with square exposed copper pads may have an electrical function. Keep these positions accessible and use insulated hardware there unless the intended circuit connection is confirmed. The 3 mm PCB corner holes are close to the edges. Check shank fit before tightening and avoid excessive force. All eight feed ports remain unobstructed.
-
-The default printed bores are 3.4 mm with 6.2 mm diameter, 2.2 mm deep head recesses. Check actual head diameter and height, board thickness and the mounting stack before selecting hardware. The constructor draws the recesses as shaded rings. The STL has the full cuts.
-
-## Geometry
-
-The frame, guides, rear stops and electronics canopy form two printed parts. The four acrylic panels are separate. Print with the PCB contact surfaces on the bed. The default 189 × 106.817 mm halves occupy 189 × 221.634 mm together with an 8 mm space between them. The plate view uses 256 × 256 mm, the X1 Carbon nominal bed size.
-
-The rail lips rise inward at 45 degrees. The projected roof of each electronics cavity also rises at 45 degrees, leaving no horizontal ceiling to bridge. Each half of the cable opening rises independently from a rib. The rear cutaway hides the back skirt and the chamber walls so the spaces are visible. The skirt closes the back except for the cable opening. The canopy is hollow underneath, with narrow feet located outside the nominal component groups.
-
-The layout uses the nominal LongTermBoard2 component locations. It allows 1.1 mm for each IC. The height of the plugged-in right-angle X9 header is unknown. The assumed plug envelope is 22 mm wide and 10 mm tall above the PCB, with a 28 mm rear opening and a minimum 2 mm design allowance above the envelope. Measure the actual plug and cable strain relief. Set **Plug width** and **Plug height** under **Electronics cover** if needed. The roof rises with plug height. Increase the cable opening if a width warning appears. Designs saved with explicit cover values keep those values.
-
-## What the preview assumes
-
-- The PCB forms the floor. Clear height runs from the PCB surface to the underside of the closed lid. Lids slide towards the front, away from the electronics.
-- Stations are on nominal 90 mm centres. The board and feed holes use a regularised layout. Components are illustrative. Dimensions of finished hardware and acrylic need verification before manufacture.
-- Frame halves meet between stations 2 and 3. Each printed half spans two pitches, one end margin and a 4 mm projection across the seam at the default gap. Front extent and rear wall reach are measured from the feed hole centreline. The cover continues to the PCB edge plus the rear skirt thickness. The grip is a through-cut scallop.
-- Each lid has its own integral rail pair and rear stop. Verify actual fasteners, board flatness, cable fit and ventilation. There is no separate floor or ventilation pattern.
-- Fit warnings cover selected dimensional constraints. They do not simulate slicing, brim, printer exclusion zones, tolerances or every collision. Invalid combinations can produce overlapping geometry. The standalone exporter rejects flagged designs and checks lid travel, component envelopes, holes, mesh integrity and downward-facing slopes. Slice again after changing any dimensions.
-
-## Verification
-
-With Node.js, Playwright and Google Chrome installed, run `node verify.cjs` to exercise the editor, rendering, saved settings and viewport widths.
+The electronics occupy an open-bottom rectangular cavity under each flat top. The cable opening is 28 mm wide. The plugged-in X9 envelope is assumed to be 22 mm wide and 10 mm tall above the PCB. The default roof underside is 25.8 mm above the PCB. Verify the actual components, cable and strain relief before use. The geometry omits a separate floor and dedicated ventilation holes.

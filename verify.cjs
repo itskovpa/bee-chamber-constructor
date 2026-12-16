@@ -27,31 +27,50 @@ const path=require('node:path');
   await page.click('[data-view="3D"]');
   assert.equal(await value('footprint(design.shared).both'),true);
   const hood=await value('canopy(design.shared)');
-  assert.equal(hood.top,28);
-  assert.equal(hood.entry,12);
-  // All non-vertical underside runs of the roof and rails rise at 45 degrees.
-  const slope=(a,b)=>Math.abs((b[1]-a[1])/(b[0]-a[0]));
-  for(let i=1;i<hood.profile.length-2;i++){
-   const a=hood.profile[i-1],b=hood.profile[i];
-   if(a[0]!==b[0]&&a[1]+b[1]>0)assert.ok(Math.abs(slope(a,b)-1)<1e-8);
-  }
-  const rail=await value('railProfile(config(0))');
-  assert.ok(Math.abs(slope(rail.at(-2),rail.at(-1))-1)<1e-8);
-  for(const x of [45,135]){
-   assert.ok(hood.cells.some(([a,b])=>a<=x-9.9&&b>=x+9.9));
-  }
+  assert.ok(Math.abs(hood.top-27.8)<1e-6);
+  assert.ok(Math.abs(hood.under-25.8)<1e-6);
+  assert.equal(await value('footprint(design.shared).topDepth'),112.317);
+  // Only bores are round. The joint, frame, latch and tracks are orthogonal.
+  await value(`(()=>{
+   const solids=[];visible.delete("Board");visible.delete("Lids");geometry(solids);
+   visible.add("Board");visible.add("Lids");
+   for(const side of [-1,1]){
+    for(const kind of ["arm","tooth"]){
+     if(solids.filter(f=>f.side===side&&f.tab===kind).length!==2)throw Error("tab count");
+    }
+    const key=joint(design.shared,side);
+    if(key.some(([x,y],j)=>j&&key[j-1][0]!==x&&key[j-1][1]!==y))throw Error("sloping key");
+   }
+   for(const f of solids){
+    if(f.tab&&f.outer.some(([x,y],j)=>j&&f.outer[j-1][0]!==x&&f.outer[j-1][1]!==y))
+      throw Error("non-square tooth");
+   }
+  })()`);
+  await page.click('#release');
+  assert.equal(await page.getAttribute('#release','aria-pressed'),'true');
+  await page.click('#release');
+  const tooth=await value('latch(config(0))');
+  assert.equal(tooth.catchY,35.5);assert.equal(tooth.tooth,23);
+  assert.equal(tooth.tip,46);
+  assert.equal(await value(`(()=>{
+    const old=fresh();old.version=3;delete old.shared.flex;
+    old.shared.r=9;old.overrides[0].web=2.6;
+    return validate(old).shared.flex;
+  })()`),1.8);
   assert.equal(await value(`(()=>{
    const old=fresh();old.version=1;
    for(const [k] of groups[3][1])delete old.shared[k];
    return validate(old).shared.air;
   })()`),2);
   await page.click('[data-view=Rear]');
-  assert.match(await page.innerText('#readout'),/28 mm/);
+  assert.match(await page.innerText('#readout'),/27.8 mm/);
   await page.locator('summary').filter({hasText:'Electronics cover'}).click();
   await change('plugW',25);
   assert.match(await page.innerText('#issues'),/Widen the cable/);
   await change('plugW',22);await change('plugH',13);
-  assert.equal(await value('canopy(design.shared).top'),31);
+  assert.ok(Math.abs(await value('canopy(design.shared).top')-27.8)<1e-6);
+  await change('plugH',25);
+  assert.match(await page.innerText('#issues'),/roof is too low/);
   await page.click('#reset');
   await page.click('[data-view=Plate]');
   const bounds=await value(`(()=>{
@@ -61,7 +80,15 @@ const path=require('node:path');
   assert.deepEqual(bounds[0],[-94.5,94.5]);
   assert.ok(Math.abs(bounds[1][0]+110.817)<1e-6&&Math.abs(bounds[1][1]-110.817)<1e-6);
   assert.equal(bounds[2][0],0);
-  assert.ok(Math.abs(bounds[2][1]-29.8)<1e-6);
+  assert.ok(Math.abs(bounds[2][1]-25.8)<1e-6);
+  await page.selectOption('#platePart','top');
+  const topBounds=await value(`(()=>{
+   const pts=geometry().filter(f=>f.color!=='#547176'&&f.rings.flat().some(p=>p[2]>.1)).flatMap(f=>f.rings.flat());
+   return [0,1,2].map(j=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))]);
+  })()`);
+  assert.deepEqual(topBounds[0],[-94.5,94.5]);
+  assert.ok(Math.abs(topBounds[1][0]+116.317)<1e-6&&Math.abs(topBounds[1][1]-116.317)<1e-6);
+  assert.ok(Math.abs(topBounds[2][0])<1e-6&&Math.abs(topBounds[2][1]-5.8)<1e-6);
   await value('design.shared.bd=130;update()');
   assert.match(await page.innerText('#issues'),/separately/);
   await value('design.shared.pitch=130;update()');
@@ -114,7 +141,22 @@ const path=require('node:path');
    await page.setViewportSize({width,height:820});
    assert.ok(await value('document.documentElement.scrollWidth<=innerWidth'),String(width));
   }
+  await page.goto(pathToFileURL(path.resolve(__dirname,'sliding-lid.html')).href);
+  for(const [pos,open,raised] of [[0,false,false],[4600,false,true],[8700,true,true],[12600,false,true],[15100,false,false]]){
+   await page.click('[data-pos="'+pos+'"]');
+   const state=await value(`(()=>{
+    const sheet=$('sheet').getCTM(), tooth=$('hook').getBBox();
+    return {travel:$('sheet').transform.baseVal.getItem(0).matrix.e,
+      top:tooth.y+tooth.height,dy:$('sheet').transform.baseVal.getItem(0).matrix.f};
+   })()`);
+   assert.equal(state.travel>0,open);
+   assert.equal(state.dy,0);
+   assert.equal(state.top<401,raised);
+  }
+  assert.ok(await value('document.documentElement.scrollWidth<=innerWidth'));
+  await page.click('#play');
+  await page.waitForFunction('playing&&time!==15100');
   assert.deepEqual(errors,[]);
-  console.log('Passed: geometry, view modes, shared edits, overrides, undo, warnings, file round-trip and responsive widths.');
+  console.log('Passed: geometry, views, linked edits, file round-trip, widths, tab release and horizontal travel.');
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});
