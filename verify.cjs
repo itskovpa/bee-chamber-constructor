@@ -19,7 +19,7 @@ const path=require('node:path');
   assert.deepEqual(await value('inspect()'),{warnings:[],half:185,depth:106.817});
   assert.equal(await value('footprint(design.shared).both'),true);
   const hood=await value('canopy(design.shared)');
-  assert.equal(hood.top,26);
+  assert.equal(hood.top,28);
   assert.equal(hood.entry,12);
   // All non-vertical underside runs of the roof and rails rise at 45 degrees.
   const slope=(a,b)=>Math.abs((b[1]-a[1])/(b[0]-a[0]));
@@ -38,12 +38,12 @@ const path=require('node:path');
    return validate(old).shared.air;
   })()`),2);
   await page.click('[data-view=Rear]');
-  assert.match(await page.innerText('#readout'),/26 mm/);
+  assert.match(await page.innerText('#readout'),/28 mm/);
   await page.locator('summary').filter({hasText:'Electronics cover'}).click();
   await change('plugW',25);
   assert.match(await page.innerText('#issues'),/Widen the cable/);
-  await change('plugW',18);await change('plugH',13);
-  assert.equal(await value('canopy(design.shared).top'),29);
+  await change('plugW',22);await change('plugH',13);
+  assert.equal(await value('canopy(design.shared).top'),31);
   await page.click('#reset');
   await page.click('[data-view=Plate]');
   const bounds=await value(`(()=>{

@@ -130,7 +130,7 @@ const groups=[
   ['stop','Stop depth',2.5,1,12,.1],['stopH','Stop height',3.4,.5,12,.1]]],
  ['Electronics cover',[
   ['chipH','Chip height',1.1,.5,10,.1],['plugH','Plug height',10,1,25,.1],
-  ['plugW','Plug width',18,12,38,.1],['access','Cable opening',24,16,42,.5],
+  ['plugW','Plug width',22,12,38,.1],['access','Cable opening',28,16,42,.5],
   ['air','Clearance',2,.2,6,.1],['skin','Roof thickness',2,1,5,.1],
   ['rib','Rib width',2,1.2,3,.1]]],
  ['Frame halves',[
@@ -259,7 +259,7 @@ function railProfile(c){
  const guide=c.lt+c.lift,peak=guide+c.lip+c.cap;
  return [[0,0],[c.web,0],[c.web,peak],[-c.lip,peak],[-c.lip,guide+c.lip],[0,guide]];
 }
-function geometry(){
+function geometry(solids=null){
  const faces=[],s=design.shared,p=s.pitch,section=mode==='Section',single=focus>=0;
  const stations=single?[focus]:ids;
  const split=exploded&&mode==='3D',plate=mode==='Plate',rear=mode==='Rear';
@@ -278,6 +278,7 @@ function geometry(){
  }
  function prism(outer,z,height,color,holes=[],glass=false){
   if(height<=0)return;
+  if(solids)solids.push({side,axis:'z',outer,holes,start:z,length:height});
   const loops=[outer,...holes],plane=h=>loops.map(path=>path.map(([x,y])=>[x,y,h]));
   const top=plane(z+height),bottom=plane(z);
   face(top,color,glass?.38:1);
@@ -296,6 +297,7 @@ function geometry(){
  }
  // Extrude an X/Z profile along the direction of lid travel.
  function profileSolid(path,y0,y1,color){
+  if(solids)solids.push({side,axis:'y',outer:path,holes:[],start:y0,length:y1-y0});
   const end=y=>path.map(([x,z])=>[x,y,z]);
   const left=end(y0),right=end(y1);
   face([left],tint(color,.89));face([right],tint(color,.76));

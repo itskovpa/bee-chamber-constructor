@@ -1,3 +1,5 @@
 .test-tools/
 node_modules/
 *.log
+/print/
+/result.json
