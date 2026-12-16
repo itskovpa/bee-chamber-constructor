@@ -136,6 +136,37 @@ function checkStep(data,count=1){
    assert.deepEqual(bounds(await download('bee-top-left.stl'),depth),[189,112.317,5.8]);
    await page.keyboard.press('Escape');
   }
+  await page.goto(pathToFileURL(path.resolve('print/Bee-screw-free.html')).href);
+  await page.evaluate(`(()=>{
+    const points=geometry().flatMap(f=>f.rings.flat());
+    if(points.some(([x,y,z])=>Math.abs(x)>186||Math.abs(y)>68||z>32.56||z< -5.21))
+      throw Error('Fasteners outside the assembly');
+    if(!points.some(p=>Math.abs(p[2]-32.55)<.001))throw Error('Missing pin heads');
+  })()`);
+  await page.click('[data-view=Mount]');
+  const steps=new Set();
+  for(const button of await page.locator('#mountSteps button').all()){
+   await button.click();
+   steps.add(await page.evaluate('draw();canvas.toDataURL()'));
+  }
+  assert.equal(steps.size,3);
+  assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'));
+  await page.setViewportSize({width:1280,height:840});
+  await open();await select('kit');
+  const kit=unzipSync(await download('bee-kit-both.zip'));
+  assert.deepEqual(bounds(kit['bee-fastener-test.stl']),[7,68.25,2]);
+  assert.deepEqual(bounds(kit['bee-fasteners.stl']),[163,68.25,2]);
+  for(const [part,n] of [['assembly',46],['fasteners',42],['fastener-test',3]]){
+   const lines=Buffer.from(kit['bee-'+part+'.stp']).toString('ascii');
+   assert.equal(lines.match(/MANIFOLD_SOLID_BREP\(/g)?.length,n);
+  }
+  await page.keyboard.press('Escape');
+  await page.fill('#n_h','26');
+  await page.locator('summary').filter({hasText:'Snap fasteners'}).click();
+  assert.equal(await page.inputValue('#n_pinPlay'),'0.15');
+  await page.fill('#n_pinPlay','0.25');
+  await open();await format('stl');await select('fastener-test');
+  assert.deepEqual(bounds(await download('bee-fastener-test.stl')),[7,72.35,2]);
   assert.deepEqual(errors,[]);
   console.log('Passed: offline export, separate parts, assembly, plates, test print, overrides, validation and cancellation.');
  }finally{await browser.close()}

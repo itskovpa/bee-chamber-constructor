@@ -103,6 +103,24 @@ async function generate(job){
         if(pick!=='assembly')add(id+'.stp',exportSTEP([component],{unit:'MM'}));
       }
     }
+    if(job.mounts&&['kit','assembly','fasteners','fastener-test'].includes(pick)){
+      progress('Building fasteners');
+      const {profiles,positions,colors}=job.mounts;
+      const sample=Object.entries(profiles).map(([name,item])=>{
+        const curves=[item.outer,...item.holes].map(()=>({arcs:[]}));
+        const body=makePart([{...item,curves}]);
+        const shape=name==='pin'?body.rotate(-90,[0,0,0],[1,0,0]):body;
+        return {name,color:colors[name],shape};
+      });
+      if(pick==='fastener-test'||pick==='kit')add('fastener-test.stp',exportSTEP(sample,{unit:'MM'}));
+      if(pick!=='fastener-test'){
+        const all=positions.flatMap(([x,y,a],i)=>sample.map(({name,color,shape})=>({
+          name:name+' '+(i+1),color,shape:shape.clone().rotate(-a,[0,0,0],[0,0,1]).translate([x,-y,0])
+        })));
+        components.push(...all);
+        if(pick!=='assembly')add('fasteners.stp',exportSTEP(all,{unit:'MM'}));
+      }
+    }
   }
   if(pick==='assembly'||pick==='kit'){
     progress('Writing STEP assembly');

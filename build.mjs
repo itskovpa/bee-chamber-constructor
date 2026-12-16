@@ -28,4 +28,8 @@ if(art)console.log('Embedded PCB layers with '+art.vias.length+' vias and '+art.
 const footer='<script>'+script+'</script>\n<!--\n'+notices.join('\n\n').replaceAll('--','- -')+'\n-->\n</body>';
 await mkdir('print',{recursive:true});
 await writeFile('print/Bee-chamber-constructor.html',html.replace('</body>',()=>footer));
+const profiles=await readFile('screw-free/profiles.json','utf8');
+const mounts=await readFile('mount-kit.js','utf8');
+const variant=html.replace('<script>',()=>'<script>const fastenerProfiles='+profiles+';\n'+mounts+'</script>\n<script>');
+await writeFile('print/Bee-screw-free.html',variant.replace('</body>',()=>footer));
 console.log('Offline constructor built. Compressed engine size '+(packed.length/1048576).toFixed(1)+' MiB.');

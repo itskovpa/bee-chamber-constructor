@@ -38,6 +38,7 @@ canvas:active{cursor:grabbing}
 .legend{gap:14px;margin:12px 0}
 .legend label{display:flex;align-items:center;gap:4px;cursor:pointer}
 .legend input{margin:0;accent-color:var(--t);width:15px;height:15px}
+#mountSteps{margin-top:10px}
 #slide{flex:1;cursor:pointer}
 #buildNote{font-size:13px;margin:6px 0 10px}
 #travel{min-width:48px;text-align:right}
@@ -89,6 +90,7 @@ summary small{float:right;font-weight:400}
  .field{gap:6px;grid-template-columns:minmax(103px,1.35fr) minmax(48px,1fr) 75px}
 }
 @media(max-width:625px){
+ #views:has([data-view=Mount]) button{font-size:11px;padding-inline:1px}
  #fields{display:block}button,select{padding:6px 8px}header{gap:12px}nav{gap:6px}
  .legend{gap:10px}canvas{height:285px}.hint{font-size:12px}
 }
@@ -154,6 +156,7 @@ summary small{float:right;font-weight:400}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmt=n=>String(+n.toFixed(3)), clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 // Keep saved overrides in physical left-to-right order.
+const mountsKit=globalThis.mountKit;
 const ids=[0,1,2,3], chamberNumber=i=>4-i;
 // key, label, default, minimum, maximum, slider increment
 const groups=[
@@ -218,6 +221,7 @@ function validate(obj){
   if(i && Object.keys(source).some(k=>!local.includes(k)&&!(obj.version<4&&['r','web','stop','stopH','length'].includes(k))))throw Error();
   for(const [k,,,min,max] of fields){
    if(i && !Object.hasOwn(source,k)) continue;
+   if(k==='pinPlay'&&!Object.hasOwn(source,k))continue;
    if(obj.version<7&&['gripRadius','corner'].includes(k))continue;
    if(obj.version<6&&['digit','relief'].includes(k))continue;
    if(obj.version<5&&k==='innerRadius')continue;
@@ -271,6 +275,8 @@ function footprint(s){
 function inspect(){
  const s=design.shared,warnings=[];
  const hood=canopy(s),{half,depth,one}=footprint(s);
+ if(mountsKit&&(s.hole<3||s.bore<3.2||s.bore>3.6))
+  warnings.push('Use PCB holes of at least 3 mm and frame bores of 3.2 to 3.6 mm with these pins.');
  if(!one)warnings.push('A part exceeds the 256 mm X1 Carbon bed.');
  if(s.relief<0&&s.digit+4>hood.extent+s.skirt-s.back)warnings.push('Reduce digit height to fit the connector cover.');
  if(s.end<4||s.back<s.rows/2+2)warnings.push('Leave more room around the rear screw seats.');
@@ -474,6 +480,10 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
  const mounts=[];
  for(let j=-2;j<=2;j++)for(const y of [-s.rows/2,s.rows/2])mounts.push([j*p,y,s.hole]);
  for(const sign of [-1,1])mounts.push(...rearMounts(s,sign));
+ if(!solids&&mountsKit&&(mode==='Mount'||(visible.has('Fasteners')&&['3D','Top','Rear'].includes(mode)))){
+  mountsKit.show({s,mode,split,lo,hi,faces,prism});
+  if(mode==='Mount')return faces;
+ }
  if(!solids&&!plate&&(mode==='PCB'||visible.has('Board'))){
   if(section){
    let a=lo;
@@ -786,7 +796,7 @@ function draw(){
 function update(){
  const {warnings,half,depth}=inspect(),c=config(target),s=design.shared;
  const {both,one}=footprint(s),hood=canopy(s),plate=mode==='Plate',rear=mode==='Rear';
- const pcb=mode==='PCB',rotate=pcb||mode==='3D';
+ const pcb=mode==='PCB',rotate=pcb||mode==='3D'||mode==='Mount';
  const file=platePart.includes('-');
  const layoutDepth=depth+(platePart.startsWith('top')?s.pull:0);
  const fitText=!one?'Reduce frame size to fit the 256 mm bed.':plate&&!file?
@@ -815,13 +825,14 @@ function update(){
  $('#plates').classList.toggle('hidden',!plate);
  $('#focus').value=focus;
  $('#focus').disabled=plate||mode==='Joint';
- $('#slide').parentElement.classList.toggle('hidden',pcb||plate||rear||mode==='Joint');
+ $('#slide').parentElement.classList.toggle('hidden',mode==='Mount'||pcb||plate||rear||mode==='Joint');
  $('#flip').classList.toggle('hidden',!rotate);
  $('#pcbLayers').classList.toggle('hidden',!pcb);
- $('#layers').classList.toggle('hidden',pcb||plate||mode==='Joint');
+ $('#layers').classList.toggle('hidden',mode==='Mount'||pcb||plate||mode==='Joint');
  for(const label of $$('#layers label'))label.classList.toggle('hidden',rear&&!['Board','Cover'].includes(label.textContent));
  $('#gesture').textContent=rotate?'Drag to orbit · Shift-drag to pan · Q / E to roll':'Drag to pan · Fit to centre';
  $('#explode').setAttribute('aria-pressed',exploded);
+ mountsKit?.updateView(warnings);
  for(const b of $$('#views button'))b.setAttribute('aria-pressed',b.dataset.view===mode);
  redraw();
 }
@@ -915,6 +926,7 @@ function view(next){
  roll=0;
  yaw=mode==='3D'?-.25:mode==='Rear'?Math.PI:0;
  tilt=mode==='3D'?1:['Top','PCB','Plate','Joint'].includes(mode)?Math.PI/2:0;
+ if(mode==='Mount'){tilt=.42;yaw=.63}
  fit();sync();
 }
 $('#focus').onchange=e=>{focus=target=+e.target.value;fit();sync()};
@@ -949,11 +961,12 @@ function exportMessage(message,error=false){
 function exportOptions(reset=false){
  const current=selection.value,plates=footprint(design.shared).both;
  const options=[['parts',format==='both'?'Four files per format':format==='stl'?'Four STL files':'Four STP files']];
+ if(mountsKit)options.push(['fastener-test','One fastener set'],['fasteners','All 14 fastener sets']);
  if(format==='stl'&&plates){
   options.push(['plates','Both print plates']);
   for(const [key,name] of Object.entries(plateNames))options.push([key+'-plate',name+' plate']);
  }
- if(format==='stp')options.push(['assembly','Assembly · four solids']);
+ if(format==='stp')options.push(['assembly',mountsKit?'Assembly with fasteners':'Assembly · four solids']);
  if(format==='both')options.push(['kit','Complete kit']);
  if(format==='stl'&&plates)options.push(['latch-test','Lid and grip test'],['joint-test','Joint test']);
  for(const [key,name] of [['base','Base'],['top','Rail top']])for(const side of ['left','right'])
@@ -970,6 +983,13 @@ function exportOptions(reset=false){
   'latch-test':'One rail and a shallow base for checking the acrylic fit.',
   kit:'Four files per format, the STEP assembly and design JSON'+(plates?', plus two STL print plates and two fit tests.':'.')
  };
+ if(mountsKit){
+  info.parts+=' Download fasteners separately.';
+  info['fastener-test']='One pin, washer and snap fork for a fit test.';
+  info.fasteners='14 sets of three pieces. Print flat in PETG.';
+  info.assembly='Four main parts and all 14 fastener sets in assembly coordinates.';
+  info.kit+=' Includes fasteners and a single-set sample.';
+ }
  const detail=pick.endsWith('-plate')?'Two parts on one X1 Carbon plate.':
   format==='both'?'STL in print orientation and STEP in assembly coordinates.':
   format==='stl'?'Ready for the X1 Carbon in print orientation.':'STEP in assembly coordinates.';
@@ -1019,6 +1039,7 @@ $('#download').onclick=async()=>{
   const solids=[];
   geometry(solids,{mode:'3D',focus:-1,exploded:false,visible:new Set(['Frame','Cover','Rails','Tabs'])});
   const job={format,pick:selection.value,solids,design:structuredClone(design),spacing,plateSize,...footprint(design.shared)};
+  if(mountsKit)job.mounts=mountsKit.kit(design.shared);
   busy=true;exportOptions();$('#export').textContent='Exporting…';
   exportMessage('Loading the local CAD engine…');
   const engine=await loadEngine();
@@ -1046,6 +1067,7 @@ $('#file').onchange=async e=>{
  }catch{$('#message').textContent='Could not load this design. Choose a valid JSON file saved by this constructor.'}
  e.target.value='';
 };
+mountsKit?.setup();
 for(const b of $$('#views button'))b.onclick=()=>view(b.dataset.view);
 $('#explode').onclick=()=>{if(mode!=='3D')view('3D');exploded=!exploded;fit();update()};
 $('#fit').onclick=fit;
@@ -1055,11 +1077,11 @@ $('#minus').onclick=()=>magnify(.8);
 $('#plus').onclick=()=>magnify(1.25);
 let drag=null;
 function orbit(dx,dy,dr=0){
- if(mode!=='3D'&&mode!=='PCB')mode='3D';
+ if(!['3D','PCB','Mount'].includes(mode))mode='3D';
  yaw+=dx*.009;tilt+=dy*.009;roll+=dr*.009;update();
 }
 canvas.onpointerdown=e=>{
- drag={x:e.clientX,y:e.clientY,roll:e.altKey,pan:e.shiftKey||e.button===1||!['3D','PCB'].includes(mode)};
+ drag={x:e.clientX,y:e.clientY,roll:e.altKey,pan:e.shiftKey||e.button===1||!['3D','PCB','Mount'].includes(mode)};
  canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove=e=>{

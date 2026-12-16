@@ -2,6 +2,15 @@
 
 Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge browser. It contains the CAD engine and works offline. [Sliding lid animation](sliding-lid.html) shows the default tab in plan and side section. The animation exaggerates vertical dimensions for clarity.
 
+## Screw-free edition
+
+Open `print/Bee-screw-free.html` for the separate prototype. The four chamber parts stay identical. Instead of screws, each of the 14 mounting holes takes a printed T-pin, an insulating washer below the board and a snap fork above the top. That adds **42 small PETG pieces** on a third plate. Pin length follows the current roof elevation and PCB thickness.
+
+- Open **Mount** and step through the cutaway. Orbit or flip the model to check the underside. The colours distinguish parts.
+- Print **Export → STL → One fastener set** first. Check the real board thickness, pin fit, snap engagement and removal before printing all 14 sets. The default 29.4 mm stack allows 0.15 mm of axial play. Adjust **Snap fasteners → Pin end play** in 0.05 mm steps if needed.
+- Choose **Both → Complete kit** for the main parts, test pieces, fasteners, full STEP assembly and settings. The default **Four files per format** option still exports just the four main pieces. Use **All 14 fastener sets** for a separate download.
+- For the default build, print the base plate and top plate once each, then the PETG fastener plate once. The individual STLs duplicate the parts on those plates. See [fastener assembly and checks](screw-free/README.md).
+
 ## Export from the constructor
 
 Choose **Export → Both → Four files per format → Download ZIP** for the default set. Each of the four physical parts is a single solid, supplied in both formats. The numbers are cut directly into the tops.

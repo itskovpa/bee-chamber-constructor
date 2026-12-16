@@ -126,6 +126,23 @@ export async function makeSTLs(job,add,progress){
     }
     if(plate)pair(kind+'-plate',...prints);
   }
+  if(job.mounts&&['kit','fastener-test','fasteners'].includes(pick)){
+    progress('Laying out PETG fasteners');
+    const column=[];
+    let y=0;
+    for(const key of ['pin','fork','washer']){
+      const part=orient(extrude(job.mounts.profiles[key]));
+      column.push({...part,shift:[(7-part.size[0])/2,y,0]});
+      y+=part.size[1]+4;
+    }
+    if(pick!=='fasteners')add('fastener-test.stl',binary(column,plateSize));
+    if(pick!=='fastener-test'){
+      const all=job.mounts.positions.flatMap((_,i)=>column.map(part=>({
+        ...part,shift:[part.shift[0]+i*12,part.shift[1],0]
+      })));
+      add('fasteners.stl',binary(all,plateSize));
+    }
+  }
   const s={...design.shared,...design.overrides[0]};
   if(pick==='joint-test'||(pick==='kit'&&job.both)){
     const strip=Manifold.cube([18,s.back+s.front,4]).translate([-9,-s.back,0]);
