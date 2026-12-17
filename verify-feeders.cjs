@@ -24,7 +24,10 @@ const fs=require('node:fs/promises');
   assert.equal(await value('mode'),'Under');
   assert.deepEqual(await value('((s)=>[s.gap,s.lift,s.lip,s.arm,s.flex,s.beam,s.split,s.bite,s.play])(design.shared)'),
    [.15,.15,6,4.3,2.4,55,1.7,1.7,.4]);
-  assert.deepEqual(await value('inspect()'),{warnings:[],half:189,depth:106.817});
+  assert.deepEqual(await value('inspect()'),{warnings:[],half:189.05,depth:106.817});
+  assert.equal(await value('design.shared.seam'),.2);
+  assert.deepEqual(await value('[-1,1].map(side=>joint(design.shared,side)[1].map(fmt))'),
+   [['4.05','-26.1'],['4.25','-25.9']]);
   assert.equal(await value('!!($("#export")||$("#exportPanel")||globalThis.beeEngine)'),false);
   assert.equal(await page.locator('#whichTube option').count(),8);
   const count=()=>value("geometry().filter(f=>f.color==='#c7eaf3'&&f.rings.length===2).length/2");
@@ -40,6 +43,7 @@ const fs=require('node:fs/promises');
     rims:centres(top('#c7eaf3',-2.1).map(f=>f.rings[0])),
     sockets:centres(top(materials.Tray,-5.6).flatMap(f=>f.rings.slice(1))),
     ports:centres(faces.find(f=>f.pcb===1).rings.slice(-8)),
+    supports:centres(top('#84b4c6',-1.6).map(f=>f.rings[0])),
     bosses:top('#a6bcc8',-.6).length,
     lowerPins:top('#a6bcc8',1.6).length,
     upperPins:top('#c28b44',24).length,
@@ -54,7 +58,8 @@ const fs=require('node:fs/promises');
    }
   })()`);
   const centres=[27.0069,67.0069,116.9655,156.9655,207.0069,247.0069,297.0207,337.0207].map(x=>[x,0]);
-  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,bosses:10,lowerPins:4,upperPins:4,stops:16,catches:11,lugs:16,clamps:11,legs:4});
+  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,
+   supports:[[159,-58.317],[166,33],[193,-32],[213,-58.317]],bosses:10,lowerPins:4,upperPins:4,stops:16,catches:11,lugs:16,clamps:11,legs:4});
   // Sample the competing radial profiles over a quarter turn. The stops
   // sit behind the seated lugs. Withdrawal uses the two straight keyways.
   const sweep=await page.evaluate(()=>{
@@ -89,6 +94,10 @@ const fs=require('node:fs/promises');
    }));
    return v>16.33&&minGrip-v>.14;
   }));
+  await page.evaluate("$('#n_cavity').closest('details').open=true");
+  await edit('cavity',5);
+  assert.deepEqual(await value("Array.from(new Set(geometry().filter(f=>f.color==='#84b4c6').map(f=>fmt(f.rings[0][0][2])))).sort()"),['-1.6','-6.6']);
+  await edit('cavity',4);
   await view('Plate');
   await page.click('#flip'); // Hide the bed itself, leaving only print geometry.
   for(const [layout,height] of [['panel',10.4],['small',9],['base',25.55],['top',5.55]]){
@@ -205,6 +214,7 @@ const fs=require('node:fs/promises');
   assert.deepEqual(JSON.parse(data),saved);
   await page.click('#reset');
   assert.equal(await value('design.shared.tubeH'),39);
+  assert.equal(await value('design.shared.seam'),.2);
   await page.setInputFiles('#file',{name:'revision.json',mimeType:'application/json',buffer:data});
   await page.waitForFunction('design.shared.tubeH===40');
   assert.deepEqual(await value('design'),saved);

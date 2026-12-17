@@ -181,7 +181,12 @@ def files(job):
         return body ^ Manifold.cube((job['hood']['edge']-x+1, depth+1, 100)).translate((x, -s['back'], z))
     trial = [printable(strip(frames[1], s['h']-4)), printable(strip(rails[1], 0), True)]
     sample = serialize(pack(trial, 1), 'optional lid and alignment trial')
-    return plates, pieces, sample
+    # A short cut through the two panel keys tests the joint gap separately
+    # from the lid trial, which only spans chamber 1.
+    key_crop = Manifold.cube((16, 38, s['tray'])).translate((-8, -19, job['sizes']['lower']))
+    keys = [printable(b ^ key_crop) for b in panels]
+    joint_sample = serialize(pack(keys, 2), 'optional centre joint trial')
+    return plates, pieces, sample, joint_sample
 
 
 def main():
@@ -190,7 +195,7 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT / 'print' / 'aligned')
     args = parser.parse_args()
     job = profiles(args.revision)
-    plates, pieces, sample = files(job)
+    plates, pieces, sample, joint_sample = files(job)
     args.out.mkdir(exist_ok=True, parents=True)
     for label, entries in [('plates', plates), ('individual', pieces)]:
         with ZipFile(args.out / f'bee-{label}.zip', 'w', compression=ZIP_DEFLATED) as z:
@@ -200,6 +205,7 @@ def main():
                 if label == 'plates':
                     (args.out / filename).write_bytes(data)
     (args.out / 'bee-fit-test.stl').write_bytes(sample)
+    (args.out / 'bee-joint-test.stl').write_bytes(joint_sample)
     (args.out / 'bee-feeders.json').write_text(json.dumps(job['design'], indent=2)+'\n', encoding='utf-8')
 
 

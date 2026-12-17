@@ -2,7 +2,7 @@
 globalThis.beeFeeders=(()=>{
  const tau=2*Math.PI;
  // Saved feeder revision. Keep the older screw and hook editions independent.
- const revision={gap:.15,lift:.15,lip:6,arm:4.3,flex:2.4,beam:55,split:1.7,bite:1.7,play:.4};
+ const revision={seam:.2,gap:.15,lift:.15,lip:6,arm:4.3,flex:2.4,beam:55,split:1.7,bite:1.7,play:.4};
  function init(){
   for(const field of fields)if(Object.hasOwn(revision,field[0]))
    field[2]=defaults[field[0]]=design.shared[field[0]]=revision[field[0]];
@@ -70,6 +70,12 @@ globalThis.beeFeeders=(()=>{
   }
   return {upper,lower,lip,radius,neck,slot,capY,floor:-s.bt-s.stand,start,span,flare};
  }
+ // Plain bearing surfaces. The rear pair sits between the two via rows.
+ const padRadius=3.15;
+ function supports(s){
+  const rear=s.offset-s.bd+6;
+  return [[-23,rear],[31,rear],[11,-s.rows/2+3],[-16,s.offset-4]];
+ }
  function validate(s,w){
   const {upper,lip,radius,neck,capY,span}=sizes(s);
   if(span-s.twistGap<1.2)w.push('Thicken the panel or reduce turn clearance for 1.2 mm of lug engagement.');
@@ -94,6 +100,9 @@ globalThis.beeFeeders=(()=>{
   if(hoodEdge(s)-s.bw/2<2.2)w.push('Extend the cover beyond the PCB to clear the side walls.');
   if(s.front<s.offset+2||s.skirt<1.7)
    w.push('Leave at least 2 mm in front of the PCB and a 1.7 mm rear wall.');
+  if(supports(s).some(([x,y])=>ids.some(i=>[-1,1].some(d=>
+   Math.hypot(x-port(s,i,d),y)<radius+padRadius+.5))))
+   w.push('Move the food holes away from the flat PCB supports.');
   if(s.cavity<2.6)w.push('Increase PCB clearance around the X9 solder tails.');
   if(s.jaw/2+2.1>Math.min(...ids.map(i=>s.pitch/2-latch(config(i)).slot)))
     w.push('Narrow the front clamps to clear the lids.');
@@ -231,9 +240,13 @@ globalThis.beeFeeders=(()=>{
    }
    for(const [x,y,bore] of mounts){
     if((x===0?Math.sign(y):Math.sign(x))!==sign||x<lo||x>hi)continue;
-    round(x,y,3.15,upper,s.cavity,shade);
+    round(x,y,padRadius,upper,s.cavity,shade);
     const seat=[seats.centre,seats.rear].find(p=>p.x===x&&p.y===y);
     round(x,y,(bore-.5)/2,-s.bt,seat?s.bt+seat.z:Math.min(1,s.bt*.75),'#a6bcc8');
+   }
+   for(const [x,y] of supports(s)){
+    if(Math.sign(x)!==sign||x<lo||x>hi)continue;
+    round(x,y,padRadius,upper,s.cavity,'#84b4c6');
    }
    if(plate)move(first,-sign*(edge-half/2),-(front+rear)/2+sign*(depth+spacing)/2,-lower);
    else move(first,dx*sign,0,dy);
@@ -406,7 +419,7 @@ globalThis.beeFeeders=(()=>{
  }
  const orbit=name=>name==='Under'||name==='Feeder'||name==='Plate';
  const layouts={
-  panel:['Bottom panels','Outside faces down. The locating pads and stops grow upward. Only the 2.6 mm catch recesses need bridging.'],
+  panel:['Bottom panels','Outside faces down. Four flat pads support the PCB near the joint. Bridge the 2.6 mm catch recesses.'],
   small:['Inserts and clamps','Eight inserts rest on flat flanges. Seven clamps and four clamps with feet lie on their sides.'],
   base:['Chamber bases','PCB faces down. The four short pins point up. Bridge the shallow locating sockets underneath.'],
   top:['Rail tops','Place the engraved faces down. The rail lips and spring tabs start on the bed. Check bridging across the recessed numbers.']
