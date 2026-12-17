@@ -95,7 +95,7 @@ def check_clear(body, item, name):
         raise ValueError(f'Obstruction in {name}')
 
 
-def clearance_check(base, top, released, job, side):
+def clearance_check(base, top, released, job, side, *, screw_mounts=True):
     s = job['stations'][0]
     check_clear(base, top, 'top seating on base')
     body = base + top
@@ -142,6 +142,8 @@ def clearance_check(base, top, released, job, side):
                     raise ValueError(f'Catch misses lid {4-i}')
                 check_clear(released, panel, 'rail under play')
 
+    if not screw_mounts:
+        return
     for x, y, d in mounts(job, side):
         check_clear(body, Manifold.cylinder(120, d/2, -1, 48).translate((x, y, 0)), 'mount')
         ring = Manifold.cylinder(1, s['bore']/2+.55, -1, 64) - Manifold.cylinder(
@@ -151,7 +153,7 @@ def clearance_check(base, top, released, job, side):
                 raise ValueError(f'Incomplete screw seat at {x}, {y}')
 
 
-def make_half(job, side):
+def make_half(job, side, *, screw_mounts=True):
     parts = {'base': [], 'top': [], 'teeth': []}
     for item in job['solids']:
         if item['side'] != side:
@@ -163,7 +165,7 @@ def make_half(job, side):
     released = joined(parts['top'])
     base = joined(parts['base'])
     top = joined([released, *parts['teeth']])
-    clearance_check(base, top, released, job, side)
+    clearance_check(base, top, released, job, side, screw_mounts=screw_mounts)
     return base, top
 
 

@@ -6,7 +6,7 @@ Open the portable `Bee-chamber-constructor.html` in a recent Chrome or Edge brow
 
 Open `print/Bee-feeders.html` after building. This separate offline study opens from below. Drag to rotate and use **Explode** to check how the parts stack. Choose a feeder, open **One feeder**, then use **Turn 90°** and **Lower** to see how its two lugs pass through the slots. **Cutaway** toggles the front of the socket. **Section** cuts through the row of food holes.
 
-- Two interlocking panels cover the PCB underside. Each has a nominal footprint of 189 × 106.817 mm within the 256 mm X1 Carbon bed. Fourteen shallow locators register the PCB. Eleven broad edge clamps engage shallow recesses in the panels. The four corner clamps double as legs. Flex the lower jaws clear of the recesses for removal.
+- Two interlocking panels cover the PCB underside. Each has a nominal footprint of 189 × 106.817 mm within the 256 mm X1 Carbon bed. Ten shallow locators and four longer pins register all 14 PCB holes. Eleven broad edge clamps engage shallow recesses in the panels. The four corner clamps double as legs. Flex the lower jaws clear of the recesses for removal.
 - Eight Ø34 mm inserts follow the drill positions on LongTermBoard2. Two stops limit the locking turn. Each insert holds a 1.5 mL tube mouth up beneath a Ø3 mm port. The attached cap folds through a 14 mm pocket. The starting dimensions assume a Ø10.8 × 39 mm tube, Ø12.6 × 1.2 mm rim, Ø11.4 mm bore, Ø12.6 × 2.4 mm cap and 0.5 mm gap to the board.
 - The 48 mm stand leaves 8.5 mm beneath the seated tips. Lift the assembly to withdraw a holder. The stand height, cover, clamps, inserts and tube dimensions are shared settings. Chamber dimensions can still be overridden individually.
 - **Save revision** downloads the dimensions and chamber overrides as JSON. Rename each file to keep versions and use **Load** in the feeder study to reopen it. The view and insertion states reset independently of the dimensions. Run `npm run test:feeders` after building for the offline viewer checks.
@@ -18,13 +18,24 @@ In the feeder study, select **Print layout**, choose a set in **Parts on bed**, 
 | Parts | Orientation | Footprint in mm |
 | --- | --- | --- |
 | Two bottom panels | Outside faces down, locators up. Bridge the 1.2 mm deep catches across their 2.6 mm width. | 189 × 221.634 |
-| Eight inserts and eleven clamps | Flat scalloped flanges down and full clamp profiles on their sides, including the legs. | 160.82 × 161.9 |
-| Two chamber bases | PCB side down, finger recesses open upward. | 189 × 221.634 |
+| Eight inserts and eleven clamps | Flat scalloped flanges down and full clamp profiles on their sides, including the legs. | 160.82 × 161.65 |
+| Two chamber bases | PCB side down, pins up. Bridge the shallow sockets across their 3.15 mm width. | 189 × 221.634 |
 | Two rail tops | Engravings down, with the lips and latch arms against the bed. Check the 0.2 mm digit recesses for bridging. | 189 × 232.634 |
 
-The curved lug undersides widen by at most 0.17 mm per 0.2 mm layer in radius. Matching flared sockets leave room for the quarter turn. The viewer checks fit against nominal bed dimensions. The footprint tests cover default geometry and exclude the specified bridges. They do not predict adhesion, sag or spring strength. Verify the bridge direction and overhangs in Bambu Studio when fabrication files are available.
+The curved lug undersides widen by at most 0.17 mm per 0.2 mm layer in radius. Matching flared sockets leave room for the quarter turn. The viewer checks fit against nominal bed dimensions. The footprint tests cover default geometry and exclude the specified bridges. They do not predict adhesion, sag or spring strength. Verify the bridge direction and overhangs in Bambu Studio after changing dimensions.
 
-This edition has no fabrication export. Measure the actual tube, cap and hinge before finalising the fit. Board clearance, clamp force and quarter-turn retention still need physical checks.
+### Aligned feeder STLs
+
+The feeder defaults use a 6 mm rail overlap, 55 mm latch beams and 0.15 mm clearance above and on each side of the 75 × 70 × 3 mm acrylic. Use the separate fit test first. It includes a shallow section of chamber 1, both frame pins and the matching rail section. Check the lid slide, latch release and pin fit with the actual materials. Clean bridge strands out of the sockets before assembly.
+
+1. Engage the bottom panels vertically at their T keys. Seat the PCB on the 14 locators with X9 at the rear.
+2. Lower the frames over the four Ø2.7 mm panel pins. They project 1.6 mm above the board. The two centre pins belong to opposite halves.
+3. Seat the rail halves over four Ø4 × 2 mm pins on the frames. Both interfaces have 0.45 mm diametral and 0.4 mm depth clearance. One socket per pair is 0.7 mm longer along the board to accommodate shrinkage. The pins locate the layers and the clamps retain them.
+4. Fit the four leg clamps at the corners and seven shorter clamps at the remaining recesses. Check that the jaws have engaged before loading the tubes. Slide the lids in with the tabs lifted. Confirm tube, hinge and cap fit, component clearance, clamp force and quarter-turn retention physically.
+
+Run `python export_feeders.py` from the project directory for the defaults, or `python export_feeders.py revision.json` for a saved revision. This STL-only command uses Node.js, NumPy, trimesh and manifold3d. The browser saves editable JSON. The CLI writes to `print/aligned` by default. Choose a separate folder with `--out` to preserve an earlier export.
+
+Print the four files in `bee-plates.zip` once each, keeping their supplied orientations. The alternative `bee-individual.zip` contains the same parts as nine distinct files. Print one of each left and right item, eight inserts, seven short clamps and four leg clamps. The optional `bee-fit-test.stl` is separate. The default layouts were sliced in Bambu Studio for the X1 Carbon with a 0.4 mm nozzle, textured PEI plate, Bambu PETG HF, 0.2 mm layers, three walls, 15% infill and no supports or brim.
 
 ## Four-piece integral clip edition
 

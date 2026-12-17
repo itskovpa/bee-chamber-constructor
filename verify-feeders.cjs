@@ -22,6 +22,8 @@ const fs=require('node:fs/promises');
   };
   await open('print/Bee-feeders.html');
   assert.equal(await value('mode'),'Under');
+  assert.deepEqual(await value('((s)=>[s.gap,s.lift,s.lip,s.arm,s.flex,s.beam,s.split,s.bite,s.play])(design.shared)'),
+   [.15,.15,6,4.3,2.4,55,1.7,1.7,.4]);
   assert.deepEqual(await value('inspect()'),{warnings:[],half:189,depth:106.817});
   assert.equal(await value('!!($("#export")||$("#exportPanel")||globalThis.beeEngine)'),false);
   assert.equal(await page.locator('#whichTube option').count(),8);
@@ -39,6 +41,8 @@ const fs=require('node:fs/promises');
     sockets:centres(top(materials.Tray,-5.6).flatMap(f=>f.rings.slice(1))),
     ports:centres(faces.find(f=>f.pcb===1).rings.slice(-8)),
     bosses:top('#a6bcc8',-.6).length,
+    lowerPins:top('#a6bcc8',1.6).length,
+    upperPins:top('#c28b44',24).length,
     stops:top('#395669',-3.9).length,
     catches:top('#385771',-7.6).filter(f=>{
      const ys=f.rings[0].map(p=>p[1]);
@@ -50,7 +54,7 @@ const fs=require('node:fs/promises');
    }
   })()`);
   const centres=[27.0069,67.0069,116.9655,156.9655,207.0069,247.0069,297.0207,337.0207].map(x=>[x,0]);
-  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,bosses:14,stops:16,catches:11,lugs:16,clamps:11,legs:4});
+  assert.deepEqual(alignment,{rims:centres,sockets:centres,ports:centres,bosses:10,lowerPins:4,upperPins:4,stops:16,catches:11,lugs:16,clamps:11,legs:4});
   // Sample the competing radial profiles over a quarter turn. The stops
   // sit behind the seated lugs. Withdrawal uses the two straight keyways.
   const sweep=await page.evaluate(()=>{
@@ -87,7 +91,7 @@ const fs=require('node:fs/promises');
   }));
   await view('Plate');
   await page.click('#flip'); // Hide the bed itself, leaving only print geometry.
-  for(const [layout,height] of [['panel',8.8],['small',9],['base',25.8],['top',5.8]]){
+  for(const [layout,height] of [['panel',10.4],['small',9],['base',25.55],['top',5.55]]){
    await page.selectOption('#platePart',layout);
    const report=await page.evaluate(()=>{
     const faces=geometry();
@@ -121,7 +125,9 @@ const fs=require('node:fs/promises');
      }
      return ctx.getImageData(0,0,size,size).data;
     };
+    // The four 2 mm deep PCB locator sockets open towards the bed.
     const contact=mask(f=>f.rings[0].every(p=>Math.abs(p[2])<1e-6)||
+     (platePart==='base'&&f.rings[0].every(p=>Math.abs(p[2]-2)<1e-6))||
      ['#385771','#665f4e'].includes(f.color));
     const projected=mask(()=>true);
     let extra=0;

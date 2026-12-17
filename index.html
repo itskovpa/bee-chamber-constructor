@@ -331,7 +331,7 @@ function inspect(){
   if((c.lw-c.w)/2-c.gap<1||c.ld/2-c.d/2<1)msg.push('lid has under 1 mm seating margin');
   if(c.ld/2+1.6>c.back||l.catchY+1.5>c.front)msg.push('lid leaves too little space for its stop or catch');
   if(c.lip<=2*c.gap+.5 || c.lip>=l.slot)msg.push('check rail engagement');
-  if(c.gap<.15||c.lift<.2)msg.push('tight sliding clearance');
+  if(c.gap<.15||c.lift<(feeders ? .15 : .2))msg.push('tight sliding clearance');
   if(c.bite>c.lt-.4||c.bite<c.lift+.6)msg.push('adjust tooth engagement for the acrylic thickness');
   if(l.root-5<-c.ld/2||l.inner+3>0||c.flex>c.cap||l.inner<-c.lw/2+c.gap+1)msg.push('check tab dimensions');
   if(1.5*c.flex*(c.bite+.6)/(c.beam*c.beam)>.012)msg.push('lengthen the flexible tab or reduce its thickness');
@@ -546,7 +546,8 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
    }
    part='base';
    // Pads carry the screw load. Rectangular walls keep the cable mouth open.
-   if(far)prism(rearOutline(sign*hood.pad),zshift,padH,materials.Frame,holes);
+   if(far&&feeders)feeders.seated(prism,rearOutline(sign*hood.pad),zshift,padH,materials.Frame,holes,feeders.alignment(s,sign).rear);
+   else if(far)prism(rearOutline(sign*hood.pad),zshift,padH,materials.Frame,holes);
    if(!rear){
     const from=near?s.access/2:p,to=far?hood.pad:p;
     block(sign*(from+to)/2,back-s.skirt/2,zshift,to-from,s.skirt,padH,materials.Frame);
@@ -578,6 +579,8 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
   const a=-c.back,b=c.front,slot=l.slot,ledge=slot-c.lip;
   const frame=mode==='Joint'?(i<2?'#77b9ae':'#e6bb76'):(target===i)?'#e5b56d':materials.Frame;
   const seam=joint(c,side);
+  const seats=feeders?.alignment(c,side),inner=i===1||i===2;
+  const pin=inner?seats?.inner:seats?.outer;
   function frameLayer(kind,start,h,color,grip=null){
    const path=[i===2?seam[0]:[left,a],i===1?seam[0]:[right,a]];
    const holes=[];
@@ -619,7 +622,9 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
    else path.push([left,b]);
    if(i===1||i===3)halfHoles(left,-1,[c.rows/2,-c.rows/2]);
    if(drill&&(i===0||i===3))for(const y of [-c.rows/2,c.rows/2])holes.push(circle(x+(i===0?-1:1)*p/2,y,c.bore));
-   prism(path,start,h,color,holes);
+   const socket=kind==='web'?pin:kind==='base'&&inner&&start===zshift?seats?.centre:null;
+   if(socket)feeders.seated(prism,path,start,h,color,holes,socket);
+   else prism(path,start,h,color,holes);
    if(grip&&solids)solids.at(-1).grip=grip;
   }
   part='base';
@@ -633,6 +638,7 @@ function geometry(solids=null,scene={mode,focus,exploded,visible}){
     frameLayer('base',zshift,c.h/2,frame);
     frameLayer('base',zshift+c.h/2,c.h/2,frame,gripSections(x,c,zshift+c.h/2));
    }else frameLayer('base',zshift,c.h,frame);
+   if(pin&&!section)prism(circle(pin.x,pin.y,pin.d),zshift+c.h,pin.z,'#c28b44');
   }
   part='top';
   const base=c.h+raise,z=hood.top+raise,lipZ=base+c.lt+c.lift;
